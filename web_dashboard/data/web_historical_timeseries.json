@@ -776,6 +776,13 @@
             "Total Value Score": 44.91,
             "⭐ Composite Score": 61.5,
             "Rank": 34.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 6.2,
+            "Total Value Score": 45.04,
+            "⭐ Composite Score": 61.1,
+            "Rank": 34.0
         }
     ],
     "PUUILO": [
@@ -1554,6 +1561,13 @@
             "Current Price": 17.76,
             "Total Value Score": 55.66,
             "⭐ Composite Score": 59.4,
+            "Rank": 39.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 16.62,
+            "Total Value Score": 55.66,
+            "⭐ Composite Score": 58.8,
             "Rank": 39.0
         }
     ],
@@ -2334,6 +2348,13 @@
             "Total Value Score": 43.78,
             "⭐ Composite Score": 53.4,
             "Rank": 54.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 28.8,
+            "Total Value Score": 43.79,
+            "⭐ Composite Score": 53.0,
+            "Rank": 54.0
         }
     ],
     "HKFOODS": [
@@ -3109,10 +3130,17 @@
         },
         {
             "Date": "2026-12-01",
-            "Current Price": 1.926,
+            "Current Price": 1.9260000000000002,
             "Total Value Score": 48.7,
             "⭐ Composite Score": 57.4,
             "Rank": 46.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 1.91,
+            "Total Value Score": 48.25,
+            "⭐ Composite Score": 56.6,
+            "Rank": 45.0
         }
     ],
     "KESKOA": [
@@ -3892,6 +3920,13 @@
             "Total Value Score": 45.66,
             "⭐ Composite Score": 51.6,
             "Rank": 60.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 24.75,
+            "Total Value Score": 45.01,
+            "⭐ Composite Score": 50.5,
+            "Rank": 62.0
         }
     ],
     "NESTE": [
@@ -4671,6 +4706,13 @@
             "Total Value Score": 53.52,
             "⭐ Composite Score": 72.1,
             "Rank": 17.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 24.72,
+            "Total Value Score": 52.44,
+            "⭐ Composite Score": 71.2,
+            "Rank": 18.0
         }
     ],
     "FORTUM": [
@@ -5450,6 +5492,13 @@
             "Total Value Score": 42.48,
             "⭐ Composite Score": 51.4,
             "Rank": 62.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 23.04,
+            "Total Value Score": 42.65,
+            "⭐ Composite Score": 51.6,
+            "Rank": 60.0
         }
     ],
     "KEMPOWR": [
@@ -6228,6 +6277,13 @@
             "Current Price": 5.295,
             "Total Value Score": 13.19,
             "⭐ Composite Score": 24.1,
+            "Rank": 112.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 5.055,
+            "Total Value Score": 13.28,
+            "⭐ Composite Score": 24.2,
             "Rank": 112.0
         }
     ],
@@ -7008,6 +7064,13 @@
             "Total Value Score": 15.25,
             "⭐ Composite Score": 25.6,
             "Rank": 109.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 7.52,
+            "Total Value Score": 15.08,
+            "⭐ Composite Score": 25.4,
+            "Rank": 110.0
         }
     ],
     "ESENSE": [
@@ -7786,6 +7849,13 @@
             "Current Price": 2.81,
             "Total Value Score": 31.56,
             "⭐ Composite Score": 64.1,
+            "Rank": 33.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 2.92,
+            "Total Value Score": 31.56,
+            "⭐ Composite Score": 63.6,
             "Rank": 33.0
         }
     ],
@@ -8566,6 +8636,13 @@
             "Total Value Score": 18.02,
             "⭐ Composite Score": 28.1,
             "Rank": 104.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 5.56,
+            "Total Value Score": 18.02,
+            "⭐ Composite Score": 28.0,
+            "Rank": 105.0
         }
     ],
     "SOSI1": [
@@ -9341,9 +9418,16 @@
         },
         {
             "Date": "2026-12-01",
-            "Current Price": 0.2465,
+            "Current Price": 0.24650000000000002,
             "Total Value Score": 19.25,
             "⭐ Composite Score": 37.9,
+            "Rank": 86.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 0.258,
+            "Total Value Score": 19.5,
+            "⭐ Composite Score": 38.0,
             "Rank": 86.0
         }
     ],
@@ -10124,6 +10208,13 @@
             "Total Value Score": 58.87,
             "⭐ Composite Score": 73.0,
             "Rank": 14.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 16.355,
+            "Total Value Score": 59.1,
+            "⭐ Composite Score": 73.2,
+            "Rank": 14.0
         }
     ],
     "AKTIA": [
@@ -10902,6 +10993,13 @@
             "Current Price": 11.9,
             "Total Value Score": 27.14,
             "⭐ Composite Score": 36.4,
+            "Rank": 88.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 11.86,
+            "Total Value Score": 27.11,
+            "⭐ Composite Score": 36.2,
             "Rank": 88.0
         }
     ],
@@ -11682,6 +11780,13 @@
             "Total Value Score": 35.5,
             "⭐ Composite Score": 35.8,
             "Rank": 92.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 17.26,
+            "Total Value Score": 35.5,
+            "⭐ Composite Score": 35.3,
+            "Rank": 92.0
         }
     ],
     "MANTA": [
@@ -12461,6 +12566,13 @@
             "Total Value Score": 21.94,
             "⭐ Composite Score": 25.4,
             "Rank": 110.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 5.9,
+            "Total Value Score": 22.1,
+            "⭐ Composite Score": 25.5,
+            "Rank": 109.0
         }
     ],
     "SAMPO": [
@@ -13226,6 +13338,13 @@
             "Total Value Score": 34.21,
             "⭐ Composite Score": 44.8,
             "Rank": 74.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 10.23,
+            "Total Value Score": 34.63,
+            "⭐ Composite Score": 44.8,
+            "Rank": 75.0
         }
     ],
     "ALBAV": [
@@ -14004,6 +14123,13 @@
             "Current Price": 44.5,
             "Total Value Score": 30.11,
             "⭐ Composite Score": 34.5,
+            "Rank": 93.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 44.5,
+            "Total Value Score": 30.11,
+            "⭐ Composite Score": 34.1,
             "Rank": 93.0
         }
     ],
@@ -14784,6 +14910,13 @@
             "Total Value Score": 43.05,
             "⭐ Composite Score": 55.0,
             "Rank": 51.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 22.2,
+            "Total Value Score": 43.15,
+            "⭐ Composite Score": 54.2,
+            "Rank": 53.0
         }
     ],
     "EQV1V": [
@@ -15562,6 +15695,13 @@
             "Current Price": 7.82,
             "Total Value Score": 28.42,
             "⭐ Composite Score": 36.1,
+            "Rank": 90.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 7.76,
+            "Total Value Score": 28.26,
+            "⭐ Composite Score": 35.9,
             "Rank": 90.0
         }
     ],
@@ -16342,6 +16482,13 @@
             "Total Value Score": 58.14,
             "⭐ Composite Score": 76.9,
             "Rank": 8.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 16.0,
+            "Total Value Score": 57.98,
+            "⭐ Composite Score": 75.9,
+            "Rank": 8.0
         }
     ],
     "CAPMAN": [
@@ -17121,6 +17268,13 @@
             "Total Value Score": 33.88,
             "⭐ Composite Score": 44.7,
             "Rank": 75.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 1.525,
+            "Total Value Score": 34.38,
+            "⭐ Composite Score": 45.0,
+            "Rank": 74.0
         }
     ],
     "POSTI": [
@@ -17900,6 +18054,13 @@
             "Total Value Score": 49.86,
             "⭐ Composite Score": 58.1,
             "Rank": 42.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 12.56,
+            "Total Value Score": 50.59,
+            "⭐ Composite Score": 58.1,
+            "Rank": 41.0
         }
     ],
     "WRT1V": [
@@ -18679,6 +18840,13 @@
             "Total Value Score": 48.79,
             "⭐ Composite Score": 59.7,
             "Rank": 38.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 25.53,
+            "Total Value Score": 48.06,
+            "⭐ Composite Score": 58.2,
+            "Rank": 40.0
         }
     ],
     "KNEBV": [
@@ -19457,6 +19625,13 @@
             "Current Price": 58.0,
             "Total Value Score": 45.17,
             "⭐ Composite Score": 48.9,
+            "Rank": 67.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 60.14,
+            "Total Value Score": 45.17,
+            "⭐ Composite Score": 48.5,
             "Rank": 67.0
         }
     ],
@@ -20237,6 +20412,13 @@
             "Total Value Score": 53.14,
             "⭐ Composite Score": 66.7,
             "Rank": 30.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 15.45,
+            "Total Value Score": 52.94,
+            "⭐ Composite Score": 65.9,
+            "Rank": 29.0
         }
     ],
     "UPM": [
@@ -21016,6 +21198,13 @@
             "Total Value Score": 64.64,
             "⭐ Composite Score": 71.4,
             "Rank": 19.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 21.39,
+            "Total Value Score": 66.61,
+            "⭐ Composite Score": 71.6,
+            "Rank": 17.0
         }
     ],
     "STERV": [
@@ -21795,6 +21984,13 @@
             "Total Value Score": 55.9,
             "⭐ Composite Score": 71.5,
             "Rank": 18.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 9.192,
+            "Total Value Score": 55.98,
+            "⭐ Composite Score": 71.0,
+            "Rank": 19.0
         }
     ],
     "KCR": [
@@ -22574,6 +22770,13 @@
             "Total Value Score": 54.65,
             "⭐ Composite Score": 75.3,
             "Rank": 10.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 28.52,
+            "Total Value Score": 54.24,
+            "⭐ Composite Score": 73.9,
+            "Rank": 11.0
         }
     ],
     "VALMT": [
@@ -23352,6 +23555,13 @@
             "Current Price": 28.22,
             "Total Value Score": 63.7,
             "⭐ Composite Score": 76.8,
+            "Rank": 9.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 28.58,
+            "Total Value Score": 62.45,
+            "⭐ Composite Score": 75.8,
             "Rank": 9.0
         }
     ],
@@ -24132,6 +24342,13 @@
             "Total Value Score": 47.06,
             "⭐ Composite Score": 57.8,
             "Rank": 43.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 15.3,
+            "Total Value Score": 47.22,
+            "⭐ Composite Score": 57.5,
+            "Rank": 43.0
         }
     ],
     "OUT1V": [
@@ -24911,6 +25128,13 @@
             "Total Value Score": 27.62,
             "⭐ Composite Score": 39.0,
             "Rank": 85.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 3.448,
+            "Total Value Score": 27.49,
+            "⭐ Composite Score": 38.7,
+            "Rank": 84.0
         }
     ],
     "HUH1V": [
@@ -25689,6 +25913,13 @@
             "Current Price": 26.86,
             "Total Value Score": 67.0,
             "⭐ Composite Score": 82.8,
+            "Rank": 5.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 26.76,
+            "Total Value Score": 67.14,
+            "⭐ Composite Score": 81.9,
             "Rank": 5.0
         }
     ],
@@ -26469,6 +26700,13 @@
             "Total Value Score": 54.85,
             "⭐ Composite Score": 68.7,
             "Rank": 24.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 8.55,
+            "Total Value Score": 52.35,
+            "⭐ Composite Score": 63.9,
+            "Rank": 31.0
         }
     ],
     "METSB": [
@@ -27244,10 +27482,17 @@
         },
         {
             "Date": "2026-12-01",
-            "Current Price": 2.82,
+            "Current Price": 2.8200000000000003,
             "Total Value Score": 22.66,
             "⭐ Composite Score": 26.3,
             "Rank": 107.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 2.814,
+            "Total Value Score": 22.61,
+            "⭐ Composite Score": 26.4,
+            "Rank": 106.0
         }
     ],
     "EXEL": [
@@ -28026,6 +28271,13 @@
             "Current Price": 14.8,
             "Total Value Score": 27.2,
             "⭐ Composite Score": 46.7,
+            "Rank": 71.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 15.6,
+            "Total Value Score": 27.29,
+            "⭐ Composite Score": 46.8,
             "Rank": 71.0
         }
     ],
@@ -28806,6 +29058,13 @@
             "Total Value Score": 45.89,
             "⭐ Composite Score": 52.5,
             "Rank": 57.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 12.52,
+            "Total Value Score": 45.89,
+            "⭐ Composite Score": 52.1,
+            "Rank": 56.0
         }
     ],
     "CTH1V": [
@@ -29584,6 +29843,13 @@
             "Current Price": 8.62,
             "Total Value Score": 42.4,
             "⭐ Composite Score": 57.8,
+            "Rank": 44.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 8.62,
+            "Total Value Score": 42.4,
+            "⭐ Composite Score": 57.4,
             "Rank": 44.0
         }
     ],
@@ -30364,6 +30630,13 @@
             "Total Value Score": 40.85,
             "⭐ Composite Score": 55.8,
             "Rank": 49.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 0.97,
+            "Total Value Score": 40.85,
+            "⭐ Composite Score": 55.3,
+            "Rank": 50.0
         }
     ],
     "VIK1V": [
@@ -31143,6 +31416,13 @@
             "Total Value Score": 28.24,
             "⭐ Composite Score": 26.5,
             "Rank": 106.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 19.3,
+            "Total Value Score": 28.15,
+            "⭐ Composite Score": 26.0,
+            "Rank": 108.0
         }
     ],
     "ORNBV": [
@@ -31922,6 +32202,13 @@
             "Total Value Score": 47.49,
             "⭐ Composite Score": 50.2,
             "Rank": 64.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 103.5,
+            "Total Value Score": 47.49,
+            "⭐ Composite Score": 49.4,
+            "Rank": 66.0
         }
     ],
     "TTALO": [
@@ -32701,6 +32988,13 @@
             "Total Value Score": 48.96,
             "⭐ Composite Score": 72.5,
             "Rank": 15.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 5.79,
+            "Total Value Score": 48.53,
+            "⭐ Composite Score": 71.7,
+            "Rank": 16.0
         }
     ],
     "PIHLIS": [
@@ -33480,6 +33774,13 @@
             "Total Value Score": 57.88,
             "⭐ Composite Score": 83.5,
             "Rank": 4.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 8.35,
+            "Total Value Score": 57.88,
+            "⭐ Composite Score": 83.5,
+            "Rank": 3.0
         }
     ],
     "REG1V": [
@@ -34259,6 +34560,13 @@
             "Total Value Score": 36.92,
             "⭐ Composite Score": 57.5,
             "Rank": 45.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 9.63,
+            "Total Value Score": 36.68,
+            "⭐ Composite Score": 56.5,
+            "Rank": 46.0
         }
     ],
     "ORIOLA": [
@@ -35038,6 +35346,13 @@
             "Total Value Score": 27.2,
             "⭐ Composite Score": 41.0,
             "Rank": 82.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 0.687,
+            "Total Value Score": 27.11,
+            "⭐ Composite Score": 40.3,
+            "Rank": 82.0
         }
     ],
     "HEALTH": [
@@ -35814,6 +36129,13 @@
         {
             "Date": "2026-12-01",
             "Current Price": 1.82,
+            "Total Value Score": 14.38,
+            "⭐ Composite Score": 0.0,
+            "Rank": 117.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 1.66,
             "Total Value Score": 14.38,
             "⭐ Composite Score": 0.0,
             "Rank": 117.0
@@ -36596,6 +36918,13 @@
             "Total Value Score": 44.57,
             "⭐ Composite Score": 70.1,
             "Rank": 22.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 0.812,
+            "Total Value Score": 44.25,
+            "⭐ Composite Score": 69.1,
+            "Rank": 23.0
         }
     ],
     "INVEST": [
@@ -37375,6 +37704,13 @@
             "Total Value Score": 30.81,
             "⭐ Composite Score": 24.4,
             "Rank": 111.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 2.64,
+            "Total Value Score": 30.78,
+            "⭐ Composite Score": 24.1,
+            "Rank": 113.0
         }
     ],
     "NOKIA": [
@@ -38153,6 +38489,13 @@
             "Current Price": 7.318,
             "Total Value Score": 61.55,
             "⭐ Composite Score": 85.0,
+            "Rank": 2.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 7.364,
+            "Total Value Score": 59.66,
+            "⭐ Composite Score": 84.9,
             "Rank": 2.0
         }
     ],
@@ -38933,6 +39276,13 @@
             "Total Value Score": 29.64,
             "⭐ Composite Score": 49.7,
             "Rank": 66.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 29.2,
+            "Total Value Score": 29.72,
+            "⭐ Composite Score": 49.5,
+            "Rank": 65.0
         }
     ],
     "GOFORE": [
@@ -39711,6 +40061,13 @@
             "Current Price": 12.74,
             "Total Value Score": 50.34,
             "⭐ Composite Score": 79.2,
+            "Rank": 7.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 12.18,
+            "Total Value Score": 49.04,
+            "⭐ Composite Score": 77.1,
             "Rank": 7.0
         }
     ],
@@ -40491,6 +40848,13 @@
             "Total Value Score": 22.61,
             "⭐ Composite Score": 46.9,
             "Rank": 70.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 37.25,
+            "Total Value Score": 22.77,
+            "⭐ Composite Score": 47.2,
+            "Rank": 69.0
         }
     ],
     "ELISA": [
@@ -41269,6 +41633,13 @@
             "Current Price": 32.36,
             "Total Value Score": 48.13,
             "⭐ Composite Score": 60.4,
+            "Rank": 37.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 32.84,
+            "Total Value Score": 47.93,
+            "⭐ Composite Score": 59.8,
             "Rank": 37.0
         }
     ],
@@ -42049,6 +42420,13 @@
             "Total Value Score": 19.61,
             "⭐ Composite Score": 23.2,
             "Rank": 113.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 4.567,
+            "Total Value Score": 21.53,
+            "⭐ Composite Score": 24.6,
+            "Rank": 111.0
         }
     ],
     "TIETO": [
@@ -42826,6 +43204,13 @@
             "Date": "2026-12-01",
             "Current Price": 18.49,
             "Total Value Score": 36.49,
+            "⭐ Composite Score": 44.4,
+            "Rank": 76.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 18.53,
+            "Total Value Score": 36.65,
             "⭐ Composite Score": 44.4,
             "Rank": 76.0
         }
@@ -43614,6 +43999,13 @@
             "Total Value Score": 39.77,
             "⭐ Composite Score": 56.2,
             "Rank": 47.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 1.466,
+            "Total Value Score": 40.34,
+            "⭐ Composite Score": 56.4,
+            "Rank": 48.0
         }
     ],
     "TLT1V": [
@@ -44400,6 +44792,13 @@
             "Total Value Score": 49.85,
             "⭐ Composite Score": 72.3,
             "Rank": 16.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 2.84,
+            "Total Value Score": 49.9,
+            "⭐ Composite Score": 71.7,
+            "Rank": 15.0
         }
     ],
     "VINCIT": [
@@ -45186,6 +45585,13 @@
             "Total Value Score": 29.43,
             "⭐ Composite Score": 47.3,
             "Rank": 69.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 0.65,
+            "Total Value Score": 29.43,
+            "⭐ Composite Score": 47.1,
+            "Rank": 70.0
         }
     ],
     "SIILI": [
@@ -45972,6 +46378,13 @@
             "Total Value Score": 39.26,
             "⭐ Composite Score": 60.5,
             "Rank": 36.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 2.46,
+            "Total Value Score": 39.31,
+            "⭐ Composite Score": 60.0,
+            "Rank": 35.0
         }
     ],
     "NETUM": [
@@ -46758,6 +47171,13 @@
             "Total Value Score": 37.87,
             "⭐ Composite Score": 32.5,
             "Rank": 97.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 0.78,
+            "Total Value Score": 37.87,
+            "⭐ Composite Score": 32.1,
+            "Rank": 96.0
         }
     ],
     "NOHO": [
@@ -47509,6 +47929,13 @@
             "Total Value Score": 56.76,
             "⭐ Composite Score": 80.4,
             "Rank": 6.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 7.24,
+            "Total Value Score": 56.81,
+            "⭐ Composite Score": 79.8,
+            "Rank": 6.0
         }
     ],
     "HARVIA": [
@@ -48197,6 +48624,13 @@
             "Total Value Score": 41.24,
             "⭐ Composite Score": 54.4,
             "Rank": 52.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 38.3,
+            "Total Value Score": 41.65,
+            "⭐ Composite Score": 54.5,
+            "Rank": 51.0
         }
     ],
     "MUSTI": [
@@ -48869,6 +49303,13 @@
             "Date": "2026-12-01",
             "Current Price": 14.6,
             "Total Value Score": 15.45,
+            "⭐ Composite Score": 1.0,
+            "Rank": 116.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 15.15,
+            "Total Value Score": 15.28,
             "⭐ Composite Score": 1.0,
             "Rank": 116.0
         }
@@ -49546,6 +49987,13 @@
             "Total Value Score": 29.75,
             "⭐ Composite Score": 43.1,
             "Rank": 77.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 3.495,
+            "Total Value Score": 29.67,
+            "⭐ Composite Score": 42.9,
+            "Rank": 78.0
         }
     ],
     "CITYCON": [],
@@ -50242,6 +50690,13 @@
             "Total Value Score": 19.98,
             "⭐ Composite Score": 32.9,
             "Rank": 95.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 15.76,
+            "Total Value Score": 19.51,
+            "⭐ Composite Score": 32.1,
+            "Rank": 97.0
         }
     ],
     "INCAP": [],
@@ -50924,6 +51379,13 @@
             "Total Value Score": 28.23,
             "⭐ Composite Score": 28.0,
             "Rank": 105.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 1.496,
+            "Total Value Score": 28.23,
+            "⭐ Composite Score": 28.0,
+            "Rank": 104.0
         }
     ],
     "TAALA": [
@@ -51605,6 +52067,13 @@
             "Total Value Score": 46.74,
             "⭐ Composite Score": 68.0,
             "Rank": 27.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 7.15,
+            "Total Value Score": 46.58,
+            "⭐ Composite Score": 67.1,
+            "Rank": 26.0
         }
     ],
     "CGCBV": [],
@@ -52295,6 +52764,13 @@
             "Total Value Score": 45.07,
             "⭐ Composite Score": 74.7,
             "Rank": 11.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 5.18,
+            "Total Value Score": 44.82,
+            "⭐ Composite Score": 73.7,
+            "Rank": 12.0
         }
     ],
     "PON1V": [
@@ -52969,6 +53445,13 @@
             "Total Value Score": 39.6,
             "⭐ Composite Score": 52.6,
             "Rank": 56.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 18.4,
+            "Total Value Score": 39.55,
+            "⭐ Composite Score": 52.1,
+            "Rank": 57.0
         }
     ],
     "CTY1S": [
@@ -53642,6 +54125,13 @@
             "Current Price": 3.03,
             "Total Value Score": 41.72,
             "⭐ Composite Score": 67.4,
+            "Rank": 28.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 3.04,
+            "Total Value Score": 41.56,
+            "⭐ Composite Score": 66.0,
             "Rank": 28.0
         }
     ],
@@ -54324,6 +54814,13 @@
             "Total Value Score": 44.8,
             "⭐ Composite Score": 60.8,
             "Rank": 35.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 9.52,
+            "Total Value Score": 44.72,
+            "⭐ Composite Score": 60.0,
+            "Rank": 36.0
         }
     ],
     "HIAB": [
@@ -54989,6 +55486,13 @@
             "Date": "2026-12-01",
             "Current Price": 46.74,
             "Total Value Score": 70.79,
+            "⭐ Composite Score": 88.0,
+            "Rank": 1.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 46.92,
+            "Total Value Score": 70.95,
             "⭐ Composite Score": 88.0,
             "Rank": 1.0
         }
@@ -55658,6 +56162,13 @@
             "Total Value Score": 23.96,
             "⭐ Composite Score": 19.5,
             "Rank": 114.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 12.58,
+            "Total Value Score": 24.17,
+            "⭐ Composite Score": 20.0,
+            "Rank": 114.0
         }
     ],
     "FSKRS": [
@@ -56304,6 +56815,13 @@
             "Total Value Score": 48.73,
             "⭐ Composite Score": 53.8,
             "Rank": 53.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 13.16,
+            "Total Value Score": 50.02,
+            "⭐ Composite Score": 54.3,
+            "Rank": 52.0
         }
     ],
     "MEKKO": [
@@ -56950,6 +57468,13 @@
             "Total Value Score": 44.34,
             "⭐ Composite Score": 59.0,
             "Rank": 40.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 9.34,
+            "Total Value Score": 43.77,
+            "⭐ Composite Score": 58.0,
+            "Rank": 42.0
         }
     ],
     "LINDEX": [
@@ -57595,6 +58120,13 @@
             "Current Price": 2.565,
             "Total Value Score": 39.63,
             "⭐ Composite Score": 51.6,
+            "Rank": 61.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 2.54,
+            "Total Value Score": 39.46,
+            "⭐ Composite Score": 50.8,
             "Rank": 61.0
         }
     ],
@@ -58242,6 +58774,13 @@
             "Total Value Score": 50.58,
             "⭐ Composite Score": 74.2,
             "Rank": 12.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 3.4,
+            "Total Value Score": 50.83,
+            "⭐ Composite Score": 73.9,
+            "Rank": 10.0
         }
     ],
     "RAP1V": [
@@ -58887,6 +59426,13 @@
             "Current Price": 1.4,
             "Total Value Score": 33.64,
             "⭐ Composite Score": 50.2,
+            "Rank": 63.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 1.385,
+            "Total Value Score": 33.64,
+            "⭐ Composite Score": 50.1,
             "Rank": 63.0
         }
     ],
@@ -59534,6 +60080,13 @@
             "Total Value Score": 47.36,
             "⭐ Composite Score": 64.2,
             "Rank": 32.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 2.18,
+            "Total Value Score": 47.43,
+            "⭐ Composite Score": 63.8,
+            "Rank": 32.0
         }
     ],
     "ANORA": [
@@ -60180,6 +60733,13 @@
             "Total Value Score": 60.98,
             "⭐ Composite Score": 66.6,
             "Rank": 31.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 5.07,
+            "Total Value Score": 61.07,
+            "⭐ Composite Score": 65.8,
+            "Rank": 30.0
         }
     ],
     "ATRAV": [
@@ -60825,6 +61385,13 @@
             "Current Price": 16.02,
             "Total Value Score": 57.15,
             "⭐ Composite Score": 68.7,
+            "Rank": 25.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 16.22,
+            "Total Value Score": 57.19,
+            "⭐ Composite Score": 68.0,
             "Rank": 25.0
         }
     ],
@@ -61472,6 +62039,13 @@
             "Total Value Score": 39.12,
             "⭐ Composite Score": 31.8,
             "Rank": 98.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 11.7,
+            "Total Value Score": 39.28,
+            "⭐ Composite Score": 31.6,
+            "Rank": 98.0
         }
     ],
     "RELAIS": [
@@ -62118,6 +62692,13 @@
             "Total Value Score": 56.54,
             "⭐ Composite Score": 83.6,
             "Rank": 3.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 11.4,
+            "Total Value Score": 56.47,
+            "⭐ Composite Score": 82.9,
+            "Rank": 4.0
         }
     ],
     "SANOMA": [
@@ -62763,6 +63344,13 @@
             "Current Price": 8.83,
             "Total Value Score": 52.16,
             "⭐ Composite Score": 74.0,
+            "Rank": 13.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 8.86,
+            "Total Value Score": 52.16,
+            "⭐ Composite Score": 73.4,
             "Rank": 13.0
         }
     ],
@@ -63410,6 +63998,13 @@
             "Total Value Score": 30.02,
             "⭐ Composite Score": 36.0,
             "Rank": 91.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 5.365,
+            "Total Value Score": 30.26,
+            "⭐ Composite Score": 35.8,
+            "Rank": 91.0
         }
     ],
     "LAMOR": [
@@ -64052,9 +64647,16 @@
         },
         {
             "Date": "2026-12-01",
-            "Current Price": 0.692,
+            "Current Price": 0.6920000000000001,
             "Total Value Score": 31.53,
             "⭐ Composite Score": 42.4,
+            "Rank": 80.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 0.69,
+            "Total Value Score": 31.28,
+            "⭐ Composite Score": 41.7,
             "Rank": 80.0
         }
     ],
@@ -64702,6 +65304,13 @@
             "Total Value Score": 29.06,
             "⭐ Composite Score": 17.0,
             "Rank": 115.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 20.5,
+            "Total Value Score": 29.23,
+            "⭐ Composite Score": 17.5,
+            "Rank": 115.0
         }
     ],
     "PNA1V": [
@@ -65347,6 +65956,13 @@
             "Current Price": 0.325,
             "Total Value Score": 35.67,
             "⭐ Composite Score": 36.2,
+            "Rank": 89.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 0.32,
+            "Total Value Score": 35.67,
+            "⭐ Composite Score": 36.0,
             "Rank": 89.0
         }
     ],
@@ -65994,6 +66610,13 @@
             "Total Value Score": 54.75,
             "⭐ Composite Score": 67.2,
             "Rank": 29.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 35.86,
+            "Total Value Score": 54.46,
+            "⭐ Composite Score": 66.0,
+            "Rank": 27.0
         }
     ],
     "ALMA": [
@@ -66640,6 +67263,13 @@
             "Total Value Score": 44.23,
             "⭐ Composite Score": 58.4,
             "Rank": 41.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 13.4,
+            "Total Value Score": 44.97,
+            "⭐ Composite Score": 59.0,
+            "Rank": 38.0
         }
     ],
     "SUY1V": [
@@ -67285,6 +67915,13 @@
             "Current Price": 0.432,
             "Total Value Score": 28.75,
             "⭐ Composite Score": 30.3,
+            "Rank": 99.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 0.435,
+            "Total Value Score": 28.75,
+            "⭐ Composite Score": 30.2,
             "Rank": 99.0
         }
     ],
@@ -67932,6 +68569,13 @@
             "Total Value Score": 41.78,
             "⭐ Composite Score": 68.6,
             "Rank": 26.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 29.3,
+            "Total Value Score": 43.06,
+            "⭐ Composite Score": 69.9,
+            "Rank": 22.0
         }
     ],
     "SRV1V": [
@@ -68578,6 +69222,13 @@
             "Total Value Score": 46.02,
             "⭐ Composite Score": 70.2,
             "Rank": 21.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 6.9,
+            "Total Value Score": 46.31,
+            "⭐ Composite Score": 70.2,
+            "Rank": 20.0
         }
     ],
     "ROBIT": [
@@ -69224,6 +69875,13 @@
             "Total Value Score": 50.33,
             "⭐ Composite Score": 69.1,
             "Rank": 23.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 1.115,
+            "Total Value Score": 50.03,
+            "⭐ Composite Score": 68.0,
+            "Rank": 24.0
         }
     ],
     "NLG1V": [
@@ -69870,6 +70528,13 @@
             "Total Value Score": 31.79,
             "⭐ Composite Score": 50.1,
             "Rank": 65.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 0.45,
+            "Total Value Score": 31.74,
+            "⭐ Composite Score": 49.8,
+            "Rank": 64.0
         }
     ],
     "BOREO": [
@@ -70516,6 +71181,13 @@
             "Total Value Score": 48.8,
             "⭐ Composite Score": 70.7,
             "Rank": 20.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 26.5,
+            "Total Value Score": 48.88,
+            "⭐ Composite Score": 70.0,
+            "Rank": 21.0
         }
     ],
     "EEZY": [
@@ -71161,6 +71833,13 @@
             "Current Price": 0.139,
             "Total Value Score": 32.14,
             "⭐ Composite Score": 33.8,
+            "Rank": 94.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 0.1385,
+            "Total Value Score": 32.14,
+            "⭐ Composite Score": 33.7,
             "Rank": 94.0
         }
     ],
@@ -71808,6 +72487,13 @@
             "Total Value Score": 33.28,
             "⭐ Composite Score": 42.9,
             "Rank": 78.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 6.94,
+            "Total Value Score": 34.25,
+            "⭐ Composite Score": 44.2,
+            "Rank": 77.0
         }
     ],
     "FARON": [
@@ -72452,6 +73138,13 @@
             "Date": "2026-12-01",
             "Current Price": 0.305,
             "Total Value Score": 13.22,
+            "⭐ Composite Score": 30.1,
+            "Rank": 100.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 0.3065,
+            "Total Value Score": 13.3,
             "⭐ Composite Score": 30.1,
             "Rank": 100.0
         }
@@ -73100,6 +73793,13 @@
             "Total Value Score": 16.95,
             "⭐ Composite Score": 36.5,
             "Rank": 87.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 8.76,
+            "Total Value Score": 16.95,
+            "⭐ Composite Score": 36.4,
+            "Rank": 87.0
         }
     ],
     "BRETEC": [
@@ -73746,6 +74446,13 @@
             "Total Value Score": 20.66,
             "⭐ Composite Score": 39.0,
             "Rank": 84.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 0.0208,
+            "Total Value Score": 20.15,
+            "⭐ Composite Score": 38.4,
+            "Rank": 85.0
         }
     ],
     "MODU": [
@@ -74389,6 +75096,13 @@
         {
             "Date": "2026-12-01",
             "Current Price": 1.75,
+            "Total Value Score": 14.81,
+            "⭐ Composite Score": 28.8,
+            "Rank": 102.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 1.71,
             "Total Value Score": 14.81,
             "⭐ Composite Score": 28.8,
             "Rank": 102.0
@@ -75038,6 +75752,13 @@
             "Total Value Score": 34.09,
             "⭐ Composite Score": 55.8,
             "Rank": 50.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 1.9,
+            "Total Value Score": 34.5,
+            "⭐ Composite Score": 56.4,
+            "Rank": 47.0
         }
     ],
     "NANOFH": [
@@ -75683,6 +76404,13 @@
             "Current Price": 0.724,
             "Total Value Score": 19.86,
             "⭐ Composite Score": 47.7,
+            "Rank": 68.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 0.718,
+            "Total Value Score": 19.86,
+            "⭐ Composite Score": 47.3,
             "Rank": 68.0
         }
     ],
@@ -76330,6 +77058,13 @@
             "Total Value Score": 29.3,
             "⭐ Composite Score": 42.7,
             "Rank": 79.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 7.36,
+            "Total Value Score": 29.43,
+            "⭐ Composite Score": 42.4,
+            "Rank": 79.0
         }
     ],
     "OVARO": [
@@ -76975,6 +77710,13 @@
             "Current Price": 2.68,
             "Total Value Score": 36.56,
             "⭐ Composite Score": 52.4,
+            "Rank": 58.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 2.6,
+            "Total Value Score": 36.56,
+            "⭐ Composite Score": 51.8,
             "Rank": 58.0
         }
     ],
@@ -77627,6 +78369,13 @@
             "Date": "2026-12-01",
             "Current Price": 28.3,
             "Total Value Score": 30.15,
+            "⭐ Composite Score": 52.7,
+            "Rank": 55.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 28.0,
+            "Total Value Score": 30.24,
             "⭐ Composite Score": 52.7,
             "Rank": 55.0
         }
@@ -78282,6 +79031,13 @@
             "Total Value Score": 29.24,
             "⭐ Composite Score": 32.6,
             "Rank": 96.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 0.246,
+            "Total Value Score": 29.24,
+            "⭐ Composite Score": 32.4,
+            "Rank": 95.0
         }
     ],
     "SSH1V": [
@@ -78935,6 +79691,13 @@
             "Total Value Score": 7.31,
             "⭐ Composite Score": 26.1,
             "Rank": 108.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 2.2,
+            "Total Value Score": 7.31,
+            "⭐ Composite Score": 26.1,
+            "Rank": 107.0
         }
     ],
     "DETEC": [
@@ -79588,6 +80351,13 @@
             "Total Value Score": 40.93,
             "⭐ Composite Score": 56.1,
             "Rank": 48.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 7.4,
+            "Total Value Score": 41.25,
+            "⭐ Composite Score": 55.8,
+            "Rank": 49.0
         }
     ],
     "LEMON": [
@@ -80240,6 +81010,13 @@
             "Current Price": 4.55,
             "Total Value Score": 27.26,
             "⭐ Composite Score": 39.3,
+            "Rank": 83.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 4.7,
+            "Total Value Score": 27.55,
+            "⭐ Composite Score": 39.6,
             "Rank": 83.0
         }
     ],
@@ -80894,6 +81671,13 @@
             "Total Value Score": 32.91,
             "⭐ Composite Score": 46.1,
             "Rank": 72.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 1.87,
+            "Total Value Score": 33.04,
+            "⭐ Composite Score": 45.9,
+            "Rank": 73.0
         }
     ],
     "TEM1V": [
@@ -81546,6 +82330,13 @@
             "Current Price": 5.89,
             "Total Value Score": 32.64,
             "⭐ Composite Score": 41.4,
+            "Rank": 81.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 5.77,
+            "Total Value Score": 32.8,
+            "⭐ Composite Score": 41.1,
             "Rank": 81.0
         }
     ],
@@ -82200,6 +82991,13 @@
             "Total Value Score": 42.94,
             "⭐ Composite Score": 52.0,
             "Rank": 59.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 13.2,
+            "Total Value Score": 43.1,
+            "⭐ Composite Score": 51.6,
+            "Rank": 59.0
         }
     ],
     "AIFORIA": [
@@ -82853,6 +83651,13 @@
             "Total Value Score": 13.77,
             "⭐ Composite Score": 28.7,
             "Rank": 103.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 0.769,
+            "Total Value Score": 13.77,
+            "⭐ Composite Score": 28.7,
+            "Rank": 103.0
         }
     ],
     "IQMX": [
@@ -83436,6 +84241,13 @@
             "Total Value Score": 14.93,
             "⭐ Composite Score": 30.1,
             "Rank": 101.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 7.91,
+            "Total Value Score": 14.59,
+            "⭐ Composite Score": 30.0,
+            "Rank": 101.0
         }
     ],
     "LAPWALL": [
@@ -83858,6 +84670,13 @@
             "Total Value Score": 30.96,
             "⭐ Composite Score": 45.9,
             "Rank": 73.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 4.82,
+            "Total Value Score": 31.05,
+            "⭐ Composite Score": 45.9,
+            "Rank": 72.0
         }
     ],
     "SENSO": [
@@ -83906,6 +84725,13 @@
         {
             "Date": "2026-12-01",
             "Current Price": 20.96,
+            "Total Value Score": 10.91,
+            "⭐ Composite Score": 0.0,
+            "Rank": 118.0
+        },
+        {
+            "Date": "2026-12-02",
+            "Current Price": 21.74,
             "Total Value Score": 10.91,
             "⭐ Composite Score": 0.0,
             "Rank": 118.0
