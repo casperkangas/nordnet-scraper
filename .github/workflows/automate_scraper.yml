@@ -13,7 +13,7 @@ permissions:
 # 2. THE SERVER SETUP
 jobs:
   scrape-data:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
       # Upgraded to v4 to resolve Node warnings
