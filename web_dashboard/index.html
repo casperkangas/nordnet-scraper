@@ -126,32 +126,47 @@
         <div class="methodology-grid">
           <div>
             <strong class="methodology-term">⭐ Composite Score</strong>
-            A normalized 0-100 ranking combining valuation, analyst sentiment,
-            and risk metrics. A score closer to 100 indicates a highly favorable
-            quantitative profile relative to the current market.
+            Normalized 0–100 score combining winsorized (5th–95th percentile)
+            Total Value Score (35%), Industry Value Score (20%), Expected Upside
+            (30%), and inverted Risk Spread (15%), renormalized when optional
+            components are unavailable.
           </div>
           <div>
             <strong class="methodology-term">Expected Upside</strong>
-            The percentage difference between the current stock price and the
-            average analyst price target. Indicates the theoretical growth
-            potential based on institutional consensus.
+            PERT weighted average
+            <code>(Worst Case + 4 × Probable Case + Best Case) / 6</code> of
+            analyst scenario return percentages (falling back to Probable Case
+            when range bounds are unavailable).
           </div>
           <div>
             <strong class="methodology-term">Momentum</strong>
-            Measures consecutive period-over-period positive changes in the
-            underlying Total Value Score. A higher number indicates sustained
-            sequential improvement over recent scraper runs.
+            50/50 blend of the share of positive consecutive period-over-period
+            changes in Current Price and ⭐ Composite Score (renormalized when
+            one component has no changes yet).
           </div>
         </div>
       </footer>
     </div>
 
     <!-- Trend Modal -->
-    <div id="trendModal" class="fixed inset-0 bg-black/50 hidden z-50 flex items-center justify-center p-4">
-      <div class="bg-white dark:bg-gray-800 rounded-xl shadow-2xl w-full max-w-4xl overflow-hidden flex flex-col max-h-[90vh]">
-        <div class="flex justify-between items-center p-4 border-b dark:border-gray-700">
-          <h3 id="trendModalTitle" class="text-xl font-bold dark:text-white">Historical Trend</h3>
-          <button id="closeModalBtn" class="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-white text-2xl font-bold">&times;</button>
+    <div
+      id="trendModal"
+      class="modal-backdrop hidden"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="trendModalTitle"
+    >
+      <div class="modal-dialog">
+        <div class="modal-header">
+          <h3 id="trendModalTitle" class="modal-title">Historical Trend</h3>
+          <button
+            id="closeModalBtn"
+            type="button"
+            class="modal-close"
+            aria-label="Close modal"
+          >
+            &times;
+          </button>
         </div>
         <div class="p-4 flex-1 overflow-auto">
           <div class="w-full h-64 sm:h-80 relative">

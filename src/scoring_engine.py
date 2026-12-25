@@ -7,6 +7,7 @@ def apply_weighted_scoring(df):
     tailored for long-term growth and compounding returns.
     """
     print("Calculating weighted Total and Industry percentile scores...")
+    df = df.copy()
 
     metrics_to_keep = [
         "P/E", "EPS", "Osinko/osake", "Osinkotuotto", 
@@ -35,17 +36,19 @@ def apply_weighted_scoring(df):
         
     else:
         df["Expected Upside"] = np.nan
-        df["Worst Case"] = np.nan
+        if "Worst Case" not in df.columns:
+            df["Worst Case"] = np.nan
         df["Risk Spread"] = np.nan
 
     # =========================================================
     # 2. BAYESIAN ADJUSTMENT FOR ANALYST RATINGS
     # =========================================================
     if "Analyst Rating" in df.columns and "Total Analysts" in df.columns:
-        # Calculate Bayesian average for Analyst Rating
+        # Calculate Bayesian average for Analyst Rating across covered stocks only
         # This rewards stocks with a high rating AND a high number of analysts
-        C = df["Total Analysts"].mean()
-        m = df["Analyst Rating"].mean()
+        covered_mask = df["Total Analysts"].fillna(0) > 0
+        C = df.loc[covered_mask, "Total Analysts"].mean() if covered_mask.any() else np.nan
+        m = df.loc[covered_mask, "Analyst Rating"].mean() if covered_mask.any() else np.nan
         
         if pd.isna(m):
             m = 3.0
@@ -125,7 +128,7 @@ def apply_weighted_scoring(df):
     }
 
     # =========================================================
-    # 3. THE MATHEMATICAL ENGINE
+    # 4. THE MATHEMATICAL ENGINE
     # =========================================================
     
     total_points = pd.Series(0.0, index=df.index)
@@ -141,6 +144,8 @@ def apply_weighted_scoring(df):
         ind_weights[valid_mask] += weight
 
     for metric, config in target_metrics.items():
+        if config["weight"] <= 0:
+            continue
         if metric in df.columns:
             dist = (df[metric] - config["target"]).abs()
             t_rank = dist.rank(ascending=False, pct=True)
@@ -150,19 +155,23 @@ def apply_weighted_scoring(df):
             process_metric(t_rank, i_rank, config["weight"])
 
     for metric, weight in higher_metrics.items():
+        if weight <= 0:
+            continue
         if metric in df.columns:
             t_rank = df[metric].rank(ascending=True, pct=True)
             i_rank = df.groupby('Industry')[metric].rank(ascending=True, pct=True)
             process_metric(t_rank, i_rank, weight)
 
     for metric, weight in lower_metrics.items():
+        if weight <= 0:
+            continue
         if metric in df.columns:
             t_rank = df[metric].rank(ascending=False, pct=True)
             i_rank = df.groupby('Industry')[metric].rank(ascending=False, pct=True)
             process_metric(t_rank, i_rank, weight)
 
     # =========================================================
-    # 4. FINAL CALCULATION & DATA COVERAGE PENALTY
+    # 5. FINAL CALCULATION & DATA COVERAGE PENALTY
     # =========================================================
     
     # 1. Calculate the raw base score (ignoring missing data)

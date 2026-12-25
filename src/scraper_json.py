@@ -18,8 +18,11 @@ from playwright.async_api import async_playwright
 from scoring_engine import apply_weighted_scoring
 from scraper_utils import (
     _calc_composite_for_group,
+    assign_daily_ranks,
     build_rankings_by_date,
+    calculate_momentum_score,
     format_rank_change,
+    sort_for_ranking,
 )
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -353,6 +356,8 @@ def load_master_history(
 
     if not df.empty and "Date" in df.columns:
         df["Date"] = pd.to_datetime(df["Date"]).dt.strftime("%Y-%m-%d")
+    if not df.empty and "Industry" in df.columns:
+        df["Industry"] = df["Industry"].replace({"Real_estate": "Real Estate"})
     return df
 
 
@@ -372,14 +377,18 @@ def build_dashboard_outputs(final_df: pd.DataFrame, today_str: str) -> dict:
     """Compute composite scores, snapshot rankings, trends, momentum, and historical series."""
     df = final_df.copy()
     df["Date"] = pd.to_datetime(df["Date"]).dt.strftime("%Y-%m-%d")
+    if not df.empty and "Industry" in df.columns:
+        df["Industry"] = df["Industry"].replace({"Real_estate": "Real Estate"})
     df = df.drop_duplicates(subset=["Date", "Ticker"], keep="last").reset_index(drop=True)
 
     df["⭐ Composite Score"] = df.groupby("Date", group_keys=False).apply(
         _calc_composite_for_group
     )
 
-    today_df = df[df["Date"] == today_str].copy()
-    today_df = today_df.sort_values(by="⭐ Composite Score", ascending=False)
+    today_df = sort_for_ranking(df[df["Date"] == today_str].copy())
+    active_tickers = (
+        set(today_df["Ticker"].unique()) if not today_df.empty else set(df["Ticker"].unique())
+    )
 
     past_dates = sorted(df[df["Date"] < today_str]["Date"].unique())
     last_date = past_dates[-1] if past_dates else None
@@ -388,6 +397,7 @@ def build_dashboard_outputs(final_df: pd.DataFrame, today_str: str) -> dict:
 
     print("Generating the historical score matrix...")
     trend_df = df.pivot(index="Ticker", columns="Date", values="⭐ Composite Score").reset_index()
+    trend_df = trend_df[trend_df["Ticker"].isin(active_tickers)].copy()
     if today_str in trend_df.columns:
         trend_df = trend_df.rename(columns={today_str: "Current Score"})
     else:
@@ -411,6 +421,7 @@ def build_dashboard_outputs(final_df: pd.DataFrame, today_str: str) -> dict:
     price_trend_df = pd.DataFrame()
     if "Current Price" in df.columns:
         price_trend_df = df.pivot(index="Ticker", columns="Date", values="Current Price").reset_index()
+        price_trend_df = price_trend_df[price_trend_df["Ticker"].isin(active_tickers)].copy()
         if today_str in price_trend_df.columns:
             price_trend_df = price_trend_df.rename(columns={today_str: "Current Price"})
         else:
@@ -460,22 +471,12 @@ def build_dashboard_outputs(final_df: pd.DataFrame, today_str: str) -> dict:
     today_df = today_df.merge(momentum_score, on="Ticker", how="left")
 
     print("Computing composite and momentum scores...")
-    momentum_parts = []
-    if "Price ↑" in today_df.columns and "Price ↓" in today_df.columns:
-        total_price_obs = today_df["Price ↑"] + today_df["Price ↓"]
-        price_ratio = (today_df["Price ↑"] / total_price_obs.replace(0, np.nan)) * 100
-        momentum_parts.append(price_ratio * 0.50)
+    if ("Price ↑" in today_df.columns and "Price ↓" in today_df.columns) or (
+        "Score ↑" in today_df.columns and "Score ↓" in today_df.columns
+    ):
+        today_df["📈 Momentum Score"] = calculate_momentum_score(today_df)
 
-    if "Score ↑" in today_df.columns and "Score ↓" in today_df.columns:
-        total_score_obs = today_df["Score ↑"] + today_df["Score ↓"]
-        score_ratio = (today_df["Score ↑"] / total_score_obs.replace(0, np.nan)) * 100
-        momentum_parts.append(score_ratio * 0.50)
-
-    if momentum_parts:
-        today_df["📈 Momentum Score"] = pd.concat(momentum_parts, axis=1).sum(axis=1).round(1)
-
-    if "⭐ Composite Score" in today_df.columns:
-        today_df = today_df.sort_values(by="⭐ Composite Score", ascending=False)
+    today_df = sort_for_ranking(today_df)
 
     today_df = today_df.reset_index(drop=True)
     today_df["Current Rank"] = today_df.index + 1
@@ -512,17 +513,10 @@ def build_dashboard_outputs(final_df: pd.DataFrame, today_str: str) -> dict:
 
     historical_export: dict[str, list[dict]] = {}
     ranked_history_df = df.copy()
-    ranked_history_df["Rank"] = np.nan
-
-    for run_date in sorted(ranked_history_df["Date"].dropna().unique()):
-        day_mask = ranked_history_df["Date"] == run_date
-        day_df = ranked_history_df.loc[day_mask].copy()
-        day_df = day_df.sort_values(by="⭐ Composite Score", ascending=False).reset_index()
-        day_df["Rank"] = day_df.index + 1
-        ranked_history_df.loc[day_df["index"], "Rank"] = day_df["Rank"].values
+    ranked_history_df["Rank"] = assign_daily_ranks(ranked_history_df)
 
     desired_cols = ["Date", "Current Price", "Total Value Score", "⭐ Composite Score", "Rank"]
-    for ticker in df["Ticker"].unique():
+    for ticker in sorted(active_tickers):
         ticker_history = ranked_history_df[ranked_history_df["Ticker"] == ticker].sort_values(
             by="Date"
         )

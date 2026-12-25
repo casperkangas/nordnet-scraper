@@ -5,6 +5,14 @@ let currentSortKey = "⭐ Composite Score";
 let isAscending = false;
 let chartInstance = null;
 let trendChartInstance = null;
+let activeModalTicker = null;
+
+const THEME_STORAGE_KEY = "nordnet-theme";
+const SORT_KEY_MAP = {
+  "Rank Change": "Rank Change Value",
+  "7-Day Rank Change": "7-Day Rank Change Value",
+};
+const ASCENDING_DEFAULT_KEYS = new Set(["Current Rank", "Ticker", "Industry"]);
 
 // --- DYNAMIC COLUMN STATE ---
 let allColumns = [];
@@ -22,7 +30,6 @@ const hiddenForever = [
 
 // Columns to hide by default on first load
 const defaultHidden = [
-  "Omistajia Nordnetissä*",
   "Buy",
   "Hold",
   "Sell",
@@ -47,19 +54,50 @@ const defaultHidden = [
 const root = document.documentElement;
 const themeToggle = document.getElementById("theme-toggle");
 
-let currentTheme = window.matchMedia("(prefers-color-scheme: dark)").matches
-  ? "dark"
-  : "light";
+function getInitialTheme() {
+  try {
+    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === "dark" || saved === "light") {
+      return saved;
+    }
+  } catch {
+    // Ignore storage errors in restricted browsing contexts
+  }
+  return window.matchMedia("(prefers-color-scheme: dark)").matches
+    ? "dark"
+    : "light";
+}
 
-root.setAttribute("data-theme", currentTheme);
+let currentTheme = getInitialTheme();
+
+function applyTheme(theme) {
+  currentTheme = theme;
+  root.setAttribute("data-theme", theme);
+  if (themeToggle) {
+    const nextLabel =
+      theme === "dark" ? "Switch to light mode" : "Switch to dark mode";
+    themeToggle.setAttribute("aria-label", nextLabel);
+    themeToggle.setAttribute("title", nextLabel);
+  }
+}
+
+applyTheme(currentTheme);
 
 if (themeToggle) {
   themeToggle.addEventListener("click", () => {
-    currentTheme = currentTheme === "dark" ? "light" : "dark";
-    root.setAttribute("data-theme", currentTheme);
+    const nextTheme = currentTheme === "dark" ? "light" : "dark";
+    applyTheme(nextTheme);
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, nextTheme);
+    } catch {
+      // Ignore storage errors in restricted browsing contexts
+    }
 
     if (masterData.length) {
       applyFilters();
+    }
+    if (activeModalTicker) {
+      openTrendModal(activeModalTicker);
     }
   });
 }
@@ -70,14 +108,23 @@ function getThemeColor(name) {
     .trim();
 }
 
-// --- NEW: TREND MODAL LOGIC ---
+function escapeHtml(value) {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+// --- TREND MODAL LOGIC ---
 function openTrendModal(ticker) {
   const modal = document.getElementById("trendModal");
   const modalTitle = document.getElementById("trendModalTitle");
+  activeModalTicker = ticker;
   modal.classList.remove("hidden");
   modalTitle.textContent = `${ticker} - Historical Trend`;
 
-  // Find score trend for this ticker
   const scoreRow = scoreTrendData.find((r) => r.Ticker === ticker);
   const priceRow = priceTrendData.find((r) => r.Ticker === ticker);
 
@@ -86,7 +133,6 @@ function openTrendModal(ticker) {
     return;
   }
 
-  // Extract dates (exclude Ticker, Current Score, and Diff % columns)
   let dates = [];
   if (scoreRow) {
     dates = Object.keys(scoreRow)
@@ -98,10 +144,11 @@ function openTrendModal(ticker) {
       .sort();
   }
 
-  // Also add today's date using "Current Score" / "Current Price" if it doesn't already exist in the list
   const todayDateStr =
     masterData.length > 0 && masterData[0].Date ? masterData[0].Date : "Today";
-  dates.push(todayDateStr);
+  if (!dates.includes(todayDateStr)) {
+    dates.push(todayDateStr);
+  }
 
   const scores = dates.map((d) => {
     if (d === todayDateStr) return scoreRow ? scoreRow["Current Score"] : null;
@@ -119,6 +166,7 @@ function openTrendModal(ticker) {
 function closeTrendModal() {
   const modal = document.getElementById("trendModal");
   modal.classList.add("hidden");
+  activeModalTicker = null;
 }
 
 document
@@ -131,14 +179,17 @@ document.getElementById("trendModal").addEventListener("click", (e) => {
   }
 });
 
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && activeModalTicker) {
+    closeTrendModal();
+  }
+});
+
 function renderTrendChart(labels, scoreData, priceData) {
   const ctx = document.getElementById("trendChartCanvas").getContext("2d");
-  const isDarkMode = document.body.classList.contains("dark");
-
-  const textColor = isDarkMode ? "#e5e7eb" : "#374151";
-  const gridColor = isDarkMode
-    ? "rgba(255, 255, 255, 0.1)"
-    : "rgba(0, 0, 0, 0.1)";
+  const textColor = getThemeColor("--chart-tick");
+  const gridColor = getThemeColor("--chart-grid");
+  const legendColor = getThemeColor("--chart-legend");
 
   if (trendChartInstance) {
     trendChartInstance.destroy();
@@ -175,7 +226,7 @@ function renderTrendChart(labels, scoreData, priceData) {
         intersect: false,
       },
       plugins: {
-        legend: { labels: { color: textColor } },
+        legend: { labels: { color: legendColor } },
       },
       scales: {
         x: { ticks: { color: textColor }, grid: { color: gridColor } },
@@ -193,7 +244,7 @@ function renderTrendChart(labels, scoreData, priceData) {
           position: "right",
           title: { display: true, text: "Price (€)", color: textColor },
           ticks: { color: textColor },
-          grid: { drawOnChartArea: false }, // only want the grid lines for one axis
+          grid: { drawOnChartArea: false },
         },
       },
     },
@@ -214,13 +265,11 @@ async function initDashboard() {
 
     if (!masterData || masterData.length === 0) return;
 
-    // 1. Extract Date for the Header
     if (masterData[0].Date) {
       document.getElementById("last-updated-date").textContent =
         masterData[0].Date;
     }
 
-    // 2. Setup Columns
     allColumns = Object.keys(masterData[0]).filter(
       (col) => !hiddenForever.includes(col),
     );
@@ -234,17 +283,17 @@ async function initDashboard() {
 
     allColumns = [
       ...priorityColumns.filter((col) => allColumns.includes(col)),
-      ...allColumns.filter((col) => !priorityColumns.includes(col) && col !== "⭐ Composite Score"),
+      ...allColumns.filter(
+        (col) =>
+          !priorityColumns.includes(col) && col !== "⭐ Composite Score",
+      ),
     ];
 
     if (Object.keys(masterData[0]).includes("⭐ Composite Score")) {
       allColumns.push("⭐ Composite Score");
     }
 
-    // Initialize visible columns (exclude the default hidden ones)
-    visibleColumns = allColumns.filter(
-      (col) => !defaultHidden.some((hidden) => col.includes(hidden)),
-    );
+    visibleColumns = allColumns.filter((col) => !defaultHidden.includes(col));
 
     buildColumnToggles();
     populateIndustryDropdown(masterData);
@@ -252,39 +301,34 @@ async function initDashboard() {
   } catch (error) {
     console.error("Error loading data:", error);
     document.getElementById("table-body").innerHTML = `
-                    <tr><td class="px-4 py-4 text-red-500 font-medium">Failed to load real-time analytics data.</td></tr>`;
+      <tr><td class="px-4 py-4 text-red-500 font-medium">Failed to load real-time analytics data.</td></tr>`;
   }
 }
 
-// --- NEW: COLUMN TOGGLE UI ---
+// --- COLUMN TOGGLE UI ---
 function buildColumnToggles() {
   const container = document.getElementById("column-toggles");
-  container.innerHTML = ""; // Clear existing
+  container.innerHTML = "";
 
   allColumns.forEach((col) => {
     const isActive = visibleColumns.includes(col);
     const btn = document.createElement("button");
-
-    // Styling changes based on whether it is active or hidden
+    btn.type = "button";
     btn.className = `column-chip ${isActive ? "column-chip--active" : "column-chip--inactive"}`;
-
     btn.textContent = col;
 
     btn.onclick = () => {
       if (visibleColumns.includes(col)) {
-        // Remove it
         visibleColumns = visibleColumns.filter((c) => c !== col);
       } else {
-        // Add it back in the original order
         const originalIndex = allColumns.indexOf(col);
         visibleColumns.splice(originalIndex, 0, col);
-        // Sort visible array to match original array order
         visibleColumns.sort(
           (a, b) => allColumns.indexOf(a) - allColumns.indexOf(b),
         );
       }
-      buildColumnToggles(); // Redraw buttons
-      applyFilters(); // Redraw table
+      buildColumnToggles();
+      applyFilters();
     };
 
     container.appendChild(btn);
@@ -306,7 +350,6 @@ function updateSummaryCards(filteredData) {
   let totalUpside = 0;
   let validUpsideCount = 0;
 
-  // Map to track industry performance
   const industryScores = {};
 
   filteredData.forEach((stock) => {
@@ -330,12 +373,10 @@ function updateSummaryCards(filteredData) {
     }
   });
 
-  // Find top sector
   let topSector = "-";
   let highestAvg = -1;
   for (const [ind, data] of Object.entries(industryScores)) {
     if (data.count >= 2) {
-      // Only count sectors with at least 2 stocks
       const avg = data.total / data.count;
       if (avg > highestAvg) {
         highestAvg = avg;
@@ -344,7 +385,6 @@ function updateSummaryCards(filteredData) {
     }
   }
   if (topSector === "-" && Object.keys(industryScores).length > 0) {
-    // Fallback if no sector has 2+ stocks
     topSector = Object.keys(industryScores)[0];
   }
 
@@ -361,18 +401,18 @@ function buildTableHeaders() {
   const thead = document.querySelector("#snapshot-table thead");
   let headerHTML = "<tr>";
 
-  // Only loop through VISIBLE columns
   visibleColumns.forEach((header) => {
     let arrow = "";
+    let ariaSort = "none";
     if (header === currentSortKey) {
       arrow = isAscending ? " ▲" : " ▼";
+      ariaSort = isAscending ? "ascending" : "descending";
     }
+    const safeHeader = escapeHtml(header);
     headerHTML += `
-                    <th onclick="handleSort('${header}')" 
-                        class="table-header-cell"
->
-                        ${header}${arrow}
-                    </th>`;
+      <th data-sort-key="${safeHeader}" aria-sort="${ariaSort}" class="table-header-cell">
+        ${safeHeader}${arrow}
+      </th>`;
   });
   headerHTML += "</tr>";
   thead.innerHTML = headerHTML;
@@ -388,6 +428,7 @@ function renderTable(dataToRender) {
     visibleColumns.forEach((header) => {
       let cellValue = stock[header];
       let cellClass = "table-cell";
+      let renderedCell = "";
 
       if (header === "Rank Change" || header === "7-Day Rank Change") {
         const rawChange =
@@ -406,6 +447,7 @@ function renderTable(dataToRender) {
         } else {
           cellClass += " rank-change rank-change--flat";
         }
+        renderedCell = escapeHtml(cellValue);
       } else {
         if (cellValue === null || cellValue === undefined) {
           cellValue = "-";
@@ -415,17 +457,20 @@ function renderTable(dataToRender) {
         ) {
           cellValue = cellValue.toFixed(2);
         }
-      }
 
-      if (header === "Ticker") {
-        cellValue = `<button onclick="openTrendModal('${stock.Ticker}')" class="text-blue-600 dark:text-blue-400 font-bold hover:underline" title="View historical trend">${cellValue} 📈</button>`;
+        if (header === "Ticker") {
+          const safeTicker = escapeHtml(stock.Ticker ?? cellValue);
+          renderedCell = `<button type="button" data-ticker="${safeTicker}" class="ticker-link" title="View historical trend">${escapeHtml(cellValue)} 📈</button>`;
+        } else {
+          renderedCell = escapeHtml(cellValue);
+        }
       }
 
       if (header === "⭐ Composite Score") {
         cellClass += " font-bold";
       }
 
-      rowsHTML += `<td class="${cellClass}">${cellValue}</td>`;
+      rowsHTML += `<td class="${cellClass}">${renderedCell}</td>`;
     });
 
     rowsHTML += "</tr>";
@@ -441,14 +486,24 @@ function updateChart(filteredData) {
     chartInstance.destroy();
   }
 
-  const top10 = filteredData.slice(0, 10);
+  const top10 = [...filteredData]
+    .sort((a, b) => {
+      const scoreA = a["⭐ Composite Score"] ?? -Infinity;
+      const scoreB = b["⭐ Composite Score"] ?? -Infinity;
+      return scoreB - scoreA;
+    })
+    .slice(0, 10);
 
   const labels = top10.map((stock) => stock.Ticker);
   const compositeScores = top10.map(
-    (stock) => stock["⭐ Composite Score"] || 0,
+    (stock) => stock["⭐ Composite Score"] ?? null,
   );
-  const expectedUpsides = top10.map((stock) => stock["Expected Upside"] || 0);
-  const momentumScores = top10.map((stock) => stock["📈 Momentum Score"] ?? 0);
+  const expectedUpsides = top10.map(
+    (stock) => stock["Expected Upside"] ?? null,
+  );
+  const momentumScores = top10.map(
+    (stock) => stock["📈 Momentum Score"] ?? null,
+  );
 
   const analystRatings = top10.map((stock) => {
     const val = stock["Adjusted Analyst Rating"] ?? stock["Analyst Rating"];
@@ -478,6 +533,7 @@ function updateChart(filteredData) {
           borderWidth: 2,
           tension: 0.25,
           fill: false,
+          yAxisID: "y",
           order: 1,
         },
         {
@@ -485,6 +541,7 @@ function updateChart(filteredData) {
           data: compositeScores,
           backgroundColor: "#22c55e",
           borderRadius: 4,
+          yAxisID: "y",
           order: 2,
         },
         {
@@ -492,6 +549,7 @@ function updateChart(filteredData) {
           data: expectedUpsides,
           backgroundColor: "#3b82f6",
           borderRadius: 4,
+          yAxisID: "y1",
           order: 3,
         },
         {
@@ -499,6 +557,7 @@ function updateChart(filteredData) {
           data: momentumScores,
           backgroundColor: "#a855f7",
           borderRadius: 4,
+          yAxisID: "y",
           order: 4,
         },
       ],
@@ -508,7 +567,9 @@ function updateChart(filteredData) {
       maintainAspectRatio: false,
       scales: {
         y: {
-          beginAtZero: true,
+          type: "linear",
+          position: "left",
+          min: 0,
           max: 100,
           border: {
             display: false,
@@ -519,6 +580,22 @@ function updateChart(filteredData) {
           },
           grid: {
             color: chartGrid,
+            drawBorder: false,
+          },
+        },
+        y1: {
+          type: "linear",
+          position: "right",
+          border: {
+            display: false,
+          },
+          ticks: {
+            color: chartTick,
+            padding: 8,
+            callback: (val) => `${val}%`,
+          },
+          grid: {
+            drawOnChartArea: false,
             drawBorder: false,
           },
         },
@@ -548,6 +625,22 @@ function updateChart(filteredData) {
             padding: 16,
           },
         },
+        tooltip: {
+          callbacks: {
+            label: (context) => {
+              const label = context.dataset.label || "";
+              const raw = context.parsed.y;
+              if (raw === null || raw === undefined) return `${label}: -`;
+              if (label === "Analyst Rating") {
+                return `${label}: ${(raw / 20).toFixed(2)} / 5`;
+              }
+              if (label === "Expected Upside %") {
+                return `${label}: ${raw.toFixed(1)}%`;
+              }
+              return `${label}: ${raw.toFixed(1)}`;
+            },
+          },
+        },
       },
     },
   });
@@ -570,18 +663,24 @@ function applyFilters() {
   const searchTerm = document.getElementById("searchInput").value.toUpperCase();
   const selectedIndustry = document.getElementById("industryFilter").value;
 
-  let filteredData = masterData.filter((stock) => {
+  const filteredData = masterData.filter((stock) => {
     const matchesSearch = stock.Ticker.toUpperCase().includes(searchTerm);
     const matchesIndustry =
       selectedIndustry === "ALL" || stock.Industry === selectedIndustry;
     return matchesSearch && matchesIndustry;
   });
 
+  const sortField = SORT_KEY_MAP[currentSortKey] || currentSortKey;
   filteredData.sort((a, b) => {
-    let valA = a[currentSortKey];
-    let valB = b[currentSortKey];
-    if (valA === null || valA === undefined) return 1;
-    if (valB === null || valB === undefined) return -1;
+    const valA = a[sortField];
+    const valB = b[sortField];
+    const missingA =
+      valA === null || valA === undefined || Number.isNaN(valA);
+    const missingB =
+      valB === null || valB === undefined || Number.isNaN(valB);
+    if (missingA && missingB) return 0;
+    if (missingA) return 1;
+    if (missingB) return -1;
     if (typeof valA === "string" && typeof valB === "string") {
       return isAscending ? valA.localeCompare(valB) : valB.localeCompare(valA);
     }
@@ -600,9 +699,29 @@ function handleSort(headerKey) {
     isAscending = !isAscending;
   } else {
     currentSortKey = headerKey;
-    isAscending = false;
+    isAscending = ASCENDING_DEFAULT_KEYS.has(headerKey);
   }
   applyFilters();
+}
+
+const tableHead = document.querySelector("#snapshot-table thead");
+if (tableHead) {
+  tableHead.addEventListener("click", (e) => {
+    const th = e.target.closest("th[data-sort-key]");
+    if (th) {
+      handleSort(th.dataset.sortKey);
+    }
+  });
+}
+
+const tableBody = document.getElementById("table-body");
+if (tableBody) {
+  tableBody.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-ticker]");
+    if (btn) {
+      openTrendModal(btn.dataset.ticker);
+    }
+  });
 }
 
 document.getElementById("searchInput").addEventListener("input", applyFilters);

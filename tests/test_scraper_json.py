@@ -12,7 +12,9 @@ import scraper_json
 from scraper_utils import (
     _calc_composite_for_group,
     _normalize_series,
+    assign_daily_ranks,
     build_rankings_by_date,
+    calculate_momentum_score,
     format_rank_change,
 )
 
@@ -379,6 +381,84 @@ class TestScraperJsonLogic(unittest.TestCase):
         self.assertIn("Current Price", price_trend_df.columns)
         self.assertEqual(len(historical_export["ALPHA"]), 4)
         self.assertEqual(historical_export["ALPHA"][-1]["Rank"], 1.0)
+
+    def test_normalize_series_constant_values_preserves_nans(self):
+        series = pd.Series([10.0, np.nan, 10.0])
+        res = _normalize_series(series)
+        self.assertEqual(res.iloc[0], 50.0)
+        self.assertTrue(np.isnan(res.iloc[1]))
+        self.assertEqual(res.iloc[2], 50.0)
+
+    def test_calculate_momentum_score_renormalizes_and_handles_all_missing(self):
+        df = pd.DataFrame(
+            {
+                "Price ↑": [13, 0, 6],
+                "Price ↓": [5, 0, 4],
+                "Score ↑": [0, 0, 3],
+                "Score ↓": [0, 0, 1],
+            }
+        )
+        scores = calculate_momentum_score(df)
+        self.assertAlmostEqual(scores.iloc[0], 72.2)
+        self.assertTrue(np.isnan(scores.iloc[1]))
+        self.assertAlmostEqual(scores.iloc[2], 67.5)
+
+    def test_deterministic_tie_breaking_in_rankings(self):
+        df = pd.DataFrame(
+            {
+                "Date": ["2026-12-24", "2026-12-24", "2026-12-24"],
+                "Ticker": ["BETA", "ZETA", "ALPHA"],
+                "⭐ Composite Score": [80.0, 80.0, 80.0],
+                "Total Value Score": [60.0, 65.0, 60.0],
+            }
+        )
+        rankings = build_rankings_by_date(df)
+        self.assertEqual(rankings["2026-12-24"], {"ZETA": 1, "ALPHA": 2, "BETA": 3})
+
+        daily_ranks = assign_daily_ranks(df)
+        self.assertEqual(list(daily_ranks), [3.0, 1.0, 2.0])
+
+    def test_build_dashboard_outputs_normalizes_industry_and_excludes_retired_tickers(self):
+        df = pd.DataFrame(
+            [
+                {
+                    "Date": "2026-12-23",
+                    "Ticker": "ACTIVE",
+                    "Industry": "Real_estate",
+                    "Current Price": 10.0,
+                    "Total Value Score": 70.0,
+                    "Industry Value Score": 70.0,
+                    "Expected Upside": 15.0,
+                    "Risk Spread": 10.0,
+                },
+                {
+                    "Date": "2026-12-23",
+                    "Ticker": "RETIRED",
+                    "Industry": "Tech",
+                    "Current Price": 5.0,
+                    "Total Value Score": 40.0,
+                    "Industry Value Score": 40.0,
+                    "Expected Upside": 5.0,
+                    "Risk Spread": 20.0,
+                },
+                {
+                    "Date": "2026-12-24",
+                    "Ticker": "ACTIVE",
+                    "Industry": "Real_estate",
+                    "Current Price": 11.0,
+                    "Total Value Score": 75.0,
+                    "Industry Value Score": 75.0,
+                    "Expected Upside": 20.0,
+                    "Risk Spread": 10.0,
+                },
+            ]
+        )
+        outputs = scraper_json.build_dashboard_outputs(df, "2026-12-24")
+        self.assertEqual(outputs["today_df"]["Industry"].iloc[0], "Real Estate")
+        self.assertNotIn("Real_estate", set(outputs["final_df"]["Industry"]))
+        self.assertEqual(list(outputs["trend_df"]["Ticker"]), ["ACTIVE"])
+        self.assertEqual(list(outputs["price_trend_df"]["Ticker"]), ["ACTIVE"])
+        self.assertEqual(list(outputs["historical_export"].keys()), ["ACTIVE"])
 
 
 if __name__ == "__main__":
