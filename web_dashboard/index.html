@@ -4,6 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Nordnet Quantitative Dashboard</title>
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="apple-touch-icon" href="./favicon.svg" />
     <script>
       (function () {
         try {
@@ -34,6 +36,11 @@
           <div class="status-badge">
             Updated:
             <span id="last-updated-date">-</span>
+          </div>
+
+          <div id="ratings-status-badge" class="status-badge hidden" title="">
+            Ratings:
+            <span id="ratings-updated-date">-</span>
           </div>
 
           <button
@@ -160,54 +167,71 @@
 
       <section aria-label="Filters and Search">
         <div class="filter-bar">
-          <div class="filter-bar__controls">
-            <div class="search-field">
-              <svg
-                class="search-field__icon"
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
+          <div class="filter-bar__top">
+            <div class="filter-bar__controls">
+              <div class="search-field">
+                <svg
+                  class="search-field__icon"
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="11" cy="11" r="8" />
+                  <path d="m21 21-4.3-4.3" />
+                </svg>
+                <input
+                  type="text"
+                  id="searchInput"
+                  placeholder="Filter ticker or sector..."
+                  class="control-input control-input--search"
+                  aria-label="Filter ticker or sector"
+                />
+                <button
+                  id="clearSearchBtn"
+                  type="button"
+                  class="search-field__clear hidden"
+                  aria-label="Clear search"
+                >
+                  &times;
+                </button>
+              </div>
+
+              <select
+                id="industryFilter"
+                class="control-input control-input--select"
+                aria-label="Filter by Industry"
               >
-                <circle cx="11" cy="11" r="8" />
-                <path d="m21 21-4.3-4.3" />
-              </svg>
-              <input
-                type="text"
-                id="searchInput"
-                placeholder="Filter ticker or sector..."
-                class="control-input control-input--search"
-                aria-label="Filter ticker or sector"
-              />
-              <button
-                id="clearSearchBtn"
-                type="button"
-                class="search-field__clear hidden"
-                aria-label="Clear search"
-              >
-                &times;
-              </button>
+                <option value="ALL">All Industries</option>
+              </select>
             </div>
 
-            <select
-              id="industryFilter"
-              class="control-input control-input--select"
-              aria-label="Filter by Industry"
-            >
-              <option value="ALL">All Industries</option>
-            </select>
+            <div class="filter-bar__meta">
+              <span id="filter-count" class="filter-meta">-</span>
+              <button id="resetFiltersBtn" type="button" class="secondary-btn">
+                Reset
+              </button>
+            </div>
           </div>
 
-          <div class="filter-bar__meta">
-            <span id="filter-count" class="filter-meta">-</span>
-            <button id="resetFiltersBtn" type="button" class="secondary-btn">
-              Reset
-            </button>
+          <div class="signal-filter-row">
+            <div class="signal-filter-row__label">
+              <span>Signals</span>
+              <button
+                type="button"
+                class="info-btn"
+                data-tooltip-key="filter_signals"
+                aria-label="Info about Signal filters"
+              >
+                i
+              </button>
+            </div>
+            <div id="signal-filter-pills" class="signal-pill-group"></div>
           </div>
         </div>
       </section>
@@ -261,6 +285,18 @@
             </p>
           </div>
           <div class="toolbar-actions">
+            <div
+              id="columnPresetControls"
+              class="segmented-control"
+              role="group"
+              aria-label="Column presets"
+            >
+              <button type="button" class="segmented-btn segmented-btn--active" data-preset="overview">Overview</button>
+              <button type="button" class="segmented-btn" data-preset="valuation">Valuation</button>
+              <button type="button" class="segmented-btn" data-preset="analysts">Analysts</button>
+              <button type="button" class="segmented-btn" data-preset="momentum">Momentum</button>
+              <button type="button" class="segmented-btn" data-preset="all">All</button>
+            </div>
             <button
               id="toggleColumnsDrawerBtn"
               type="button"
@@ -281,7 +317,7 @@
         </div>
 
         <div id="columnsDrawer" class="columns-drawer hidden">
-          <div id="column-toggles" class="chip-group"></div>
+          <div id="column-toggles" class="columns-category-grid"></div>
         </div>
 
         <div class="table-shell">
@@ -311,6 +347,19 @@
             </p>
           </div>
           <div class="section-controls">
+            <div
+              id="riskAxisControls"
+              class="segmented-control"
+              role="group"
+              aria-label="Risk X-axis metric"
+            >
+              <button type="button" class="segmented-btn segmented-btn--active" data-risk-axis="spread">
+                Risk Spread
+              </button>
+              <button type="button" class="segmented-btn" data-risk-axis="volatility">
+                20D Volatility
+              </button>
+            </div>
             <span id="outlier-note" class="filter-meta"></span>
             <label class="checkbox-toggle">
               <input id="toggleOutliers" type="checkbox" />
@@ -464,6 +513,9 @@
 
           <div class="glossary-section-heading">All Metric Definitions</div>
           <div id="methodologyGlossaryBody" class="glossary-list"></div>
+
+          <div class="glossary-section-heading">Smart Signal Tag Rules</div>
+          <div id="methodologySignalsBody" class="glossary-list"></div>
         </div>
       </div>
     </div>

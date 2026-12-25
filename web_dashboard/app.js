@@ -10,14 +10,19 @@ let trendChartInstance = null;
 let activeModalTicker = null;
 let activeTrendRange = "ALL";
 let activeTrendMode = "score";
+let activeSignals = new Set();
+let activePreset = "overview";
+let activeRiskAxis = "spread";
 let lastModalTrigger = null;
 let activeTooltipTrigger = null;
 
 const THEME_STORAGE_KEY = "nordnet-theme";
-const COLUMNS_STORAGE_KEY = "nordnet-visible-columns";
+const COLUMNS_STORAGE_KEY = "nordnet-columns-v2";
 const SORT_KEY_MAP = {
   "Rank Change": "Rank Change Value",
   "7-Day Rank Change": "7-Day Rank Change Value",
+  Consensus: "Adjusted Analyst Rating",
+  Signals: "_signalScore",
 };
 const ASCENDING_DEFAULT_KEYS = new Set(["Current Rank", "Ticker", "Industry"]);
 
@@ -37,6 +42,7 @@ const NUMERIC_COLUMNS = new Set([
   "Buy",
   "Hold",
   "Sell",
+  "Total Analysts",
   "Worst Case",
   "Probable Case",
   "Best Case",
@@ -52,6 +58,10 @@ const NUMERIC_COLUMNS = new Set([
   "Score ↑",
   "Score ↓",
   "📈 Momentum Score",
+  "1M %",
+  "3M %",
+  "6M Range %",
+  "20D Volatility",
 ]);
 
 const INDUSTRY_COLORS = {
@@ -65,8 +75,139 @@ const INDUSTRY_COLORS = {
 };
 const FALLBACK_COLORS = ["#6366f1", "#14b8a6", "#eab308", "#ef4444"];
 
+function isFiniteNum(value) {
+  return typeof value === "number" && !Number.isNaN(value) && Number.isFinite(value);
+}
+
+const SIGNAL_DEFS = [
+  {
+    id: "high_conviction",
+    label: "High Conviction",
+    shortLabel: "Conviction",
+    tone: "positive",
+    desc: "Composite ≥ 75, Expected Upside ≥ +15%, Risk Spread ≤ 35%, and ≥ 3 analysts.",
+    test: (s) =>
+      isFiniteNum(s["⭐ Composite Score"]) &&
+      s["⭐ Composite Score"] >= 75 &&
+      isFiniteNum(s["Expected Upside"]) &&
+      s["Expected Upside"] >= 15 &&
+      isFiniteNum(s["Risk Spread"]) &&
+      s["Risk Spread"] <= 35 &&
+      (s["Total Analysts"] ?? 0) >= 3,
+  },
+  {
+    id: "deep_value",
+    label: "Deep Value",
+    shortLabel: "Deep Val",
+    tone: "positive",
+    desc: "Total Value Score ≥ 68 and trailing Earnings Yield ≥ 7.0%.",
+    test: (s) =>
+      isFiniteNum(s["Total Value Score"]) &&
+      s["Total Value Score"] >= 68 &&
+      isFiniteNum(s["Earnings Yield %"]) &&
+      s["Earnings Yield %"] >= 7.0,
+  },
+  {
+    id: "quality",
+    label: "Quality Margin",
+    shortLabel: "Quality",
+    tone: "positive",
+    desc: "EBIT Margin ≥ 12% (or Sector Value ≥ 70 for Finance & Real Estate) with Value Score ≥ 55.",
+    test: (s) => {
+      const val = s["Total Value Score"];
+      if (!isFiniteNum(val) || val < 55) return false;
+      const ind = s.Industry;
+      if (ind === "Finance" || ind === "Real Estate") {
+        return isFiniteNum(s["Industry Value Score"]) && s["Industry Value Score"] >= 70;
+      }
+      return isFiniteNum(s["EBIT Margin %"]) && s["EBIT Margin %"] >= 12;
+    },
+  },
+  {
+    id: "dividend",
+    label: "Dividend Star",
+    shortLabel: "Div Star",
+    tone: "positive",
+    desc: "Dividend Yield ≥ 5.5% backed by Earnings Yield ≥ 5.0%.",
+    test: (s) =>
+      isFiniteNum(s.Osinkotuotto) &&
+      s.Osinkotuotto >= 5.5 &&
+      isFiniteNum(s["Earnings Yield %"]) &&
+      s["Earnings Yield %"] >= 5.0,
+  },
+  {
+    id: "analyst_fav",
+    label: "Analyst Fav",
+    shortLabel: "Analyst Fav",
+    tone: "positive",
+    desc: "Bayesian Analyst Rating ≥ 4.00 / 5 with at least 4 covering analysts.",
+    test: (s) =>
+      isFiniteNum(s["Adjusted Analyst Rating"]) &&
+      s["Adjusted Analyst Rating"] >= 4.0 &&
+      (s["Total Analysts"] ?? 0) >= 4,
+  },
+  {
+    id: "momentum",
+    label: "Momentum",
+    shortLabel: "Momentum",
+    tone: "positive",
+    desc: "20D Momentum Score ≥ 52 and 1M Price Return ≥ +5.0%.",
+    test: (s) =>
+      isFiniteNum(s["📈 Momentum Score"]) &&
+      s["📈 Momentum Score"] >= 52 &&
+      isFiniteNum(s["1M %"]) &&
+      s["1M %"] >= 5.0,
+  },
+  {
+    id: "rank_climber",
+    label: "Rank Climber",
+    shortLabel: "Climber",
+    tone: "positive",
+    desc: "Improved 5 or more overall rank spots over the last 7 calendar days.",
+    test: (s) => isFiniteNum(s["7-Day Rank Change Value"]) && s["7-Day Rank Change Value"] >= 5,
+  },
+  {
+    id: "near_low",
+    label: "Value Dip",
+    shortLabel: "6M Dip",
+    tone: "neutral",
+    desc: "Trading in the bottom 20% of its 6-month price range with Value Score ≥ 55.",
+    test: (s) =>
+      isFiniteNum(s["6M Range %"]) &&
+      s["6M Range %"] <= 20 &&
+      isFiniteNum(s["Total Value Score"]) &&
+      s["Total Value Score"] >= 55,
+  },
+  {
+    id: "thin_coverage",
+    label: "Thin Coverage",
+    shortLabel: "Thin Cov",
+    tone: "caution",
+    desc: "Covered by 0 or 1 analyst (caution: scenario estimates may lack consensus).",
+    test: (s) => (s["Total Analysts"] ?? 0) <= 1,
+  },
+  {
+    id: "high_risk",
+    label: "High Risk",
+    shortLabel: "High Risk",
+    tone: "caution",
+    desc: "Wide target Risk Spread (≥ 60%), high 20D Volatility (≥ 65%), or negative Earnings Yield.",
+    test: (s) =>
+      (isFiniteNum(s["Risk Spread"]) && s["Risk Spread"] >= 60) ||
+      (isFiniteNum(s["20D Volatility"]) && s["20D Volatility"] >= 65) ||
+      (isFiniteNum(s["Earnings Yield %"]) && s["Earnings Yield %"] < 0),
+  },
+];
+
+const SIGNAL_BY_ID = Object.fromEntries(SIGNAL_DEFS.map((sig) => [sig.id, sig]));
+
 const METRIC_META = {
   // Dashboard UI Panels & KPIs
+  filter_signals: {
+    label: "Signal Filters",
+    desc: "Click signal pills to filter the screener (multiple selections require ALL chosen signals). Counts reflect matches inside your current search and sector.",
+    uiOnly: true,
+  },
   kpi_total: {
     label: "Total Assets",
     desc: "Count of tracked Nasdaq Helsinki stocks matching your current search and sector filters.",
@@ -255,53 +396,197 @@ const METRIC_META = {
     label: "Data Coverage",
     desc: "Share of core applicable Value Score weight populated by non-missing metrics (excludes optional PEG and N/A sector metrics; drives gentle 0.80–1.00× factor).",
   },
+  Consensus: {
+    label: "Consensus",
+    desc: "Bayesian-adjusted 1–5 analyst rating paired with Buy · Hold · Sell counts and total analysts. Thin 1-analyst coverage shows ⚠.",
+  },
+  Signals: {
+    label: "Signals",
+    desc: "Quantitative rule tags summarizing conviction, valuation, profitability, dividend quality, momentum, or risk flags. Click any tag to filter.",
+  },
+  "1M %": {
+    label: "1M %",
+    desc: "Trailing 30-calendar-day price return measured between active trading sessions.",
+  },
+  "3M %": {
+    label: "3M %",
+    desc: "Trailing 90-calendar-day price return measured between active trading sessions.",
+  },
+  "6M Range %": {
+    label: "6M Range",
+    desc: "Current share price position inside its 180-calendar-day trading range (0% = 6M low, 100% = 6M high).",
+  },
+  "20D Volatility": {
+    label: "20D Vol",
+    desc: "Annualized volatility estimated from the sample standard deviation of the last 20 active daily returns (× √252).",
+  },
   "Omistajia Nordnetissä*": {
     label: "Nordnet Owners",
     desc: "Number of Nordnet shareholders holding the stock.",
   },
 };
 
+SIGNAL_DEFS.forEach((sig) => {
+  METRIC_META[`sig_${sig.id}`] = {
+    label: sig.label,
+    desc: sig.desc,
+    uiOnly: true,
+  };
+});
+
 function getMetricLabel(key) {
   return METRIC_META[key]?.label || key;
 }
 
-// --- DYNAMIC COLUMN STATE ---
+// --- DYNAMIC COLUMN & PRESET STATE ---
 let allColumns = [];
 let visibleColumns = [];
 const hiddenForever = [
   "Date",
   "Rank Change Value",
   "7-Day Rank Change Value",
-  "Total Analysts",
   "Analyst Rating",
   "Omistajia Nordnetissä*",
   "Osinko/osake",
   "Previous Rank",
   "Reporting Currency",
+  "_signals",
+  "_signalScore",
 ];
 
-const defaultHidden = [
-  "Buy",
-  "Hold",
-  "Sell",
-  "Worst Case",
-  "Probable Case",
-  "Best Case",
-  "Liikevaihto",
-  "PEG",
-  "P/E",
-  "P/S",
-  "P/B",
-  "EBIT",
-  "EBIT Margin %",
-  "EPS",
-  "Earnings Yield %",
-  "Price ↑",
-  "Price ↓",
-  "Score ↑",
-  "Score ↓",
-  "Data Completeness %",
-  "Industry Value Score",
+const COLUMN_PRESETS = {
+  overview: [
+    "Current Rank",
+    "Rank Change",
+    "7-Day Rank Change",
+    "Ticker",
+    "Industry",
+    "Current Price",
+    "Signals",
+    "Consensus",
+    "Total Value Score",
+    "Expected Upside",
+    "1M %",
+    "📈 Momentum Score",
+    "⭐ Composite Score",
+  ],
+  valuation: [
+    "Current Rank",
+    "Ticker",
+    "Industry",
+    "Current Price",
+    "Total Value Score",
+    "Industry Value Score",
+    "Earnings Yield %",
+    "P/E",
+    "P/S",
+    "P/B",
+    "PEG",
+    "EBIT Margin %",
+    "Osinkotuotto",
+    "Data Completeness %",
+    "⭐ Composite Score",
+  ],
+  analysts: [
+    "Current Rank",
+    "Ticker",
+    "Industry",
+    "Current Price",
+    "Consensus",
+    "Total Analysts",
+    "Buy",
+    "Hold",
+    "Sell",
+    "Worst Case",
+    "Probable Case",
+    "Best Case",
+    "Expected Upside",
+    "Risk Spread",
+    "⭐ Composite Score",
+  ],
+  momentum: [
+    "Current Rank",
+    "Rank Change",
+    "7-Day Rank Change",
+    "Ticker",
+    "Industry",
+    "Current Price",
+    "1M %",
+    "3M %",
+    "6M Range %",
+    "20D Volatility",
+    "Price ↑",
+    "Price ↓",
+    "Score ↑",
+    "Score ↓",
+    "📈 Momentum Score",
+    "⭐ Composite Score",
+  ],
+  all: null,
+};
+
+const COLUMN_CATEGORIES = [
+  {
+    name: "Core & Ranking",
+    cols: [
+      "Current Rank",
+      "Rank Change",
+      "7-Day Rank Change",
+      "Ticker",
+      "Industry",
+      "Current Price",
+      "Signals",
+      "⭐ Composite Score",
+      "Data Completeness %",
+    ],
+  },
+  {
+    name: "Valuation & Fundamentals",
+    cols: [
+      "Total Value Score",
+      "Industry Value Score",
+      "Earnings Yield %",
+      "P/E",
+      "P/S",
+      "P/B",
+      "PEG",
+      "EBIT Margin %",
+      "Osinkotuotto",
+      "Liikevaihto",
+      "EBIT",
+      "EPS",
+    ],
+  },
+  {
+    name: "Analyst Consensus",
+    cols: [
+      "Consensus",
+      "Adjusted Analyst Rating",
+      "Total Analysts",
+      "Buy",
+      "Hold",
+      "Sell",
+      "Worst Case",
+      "Probable Case",
+      "Best Case",
+      "Expected Upside",
+      "Risk Spread",
+    ],
+  },
+  {
+    name: "Momentum & History",
+    cols: [
+      "1M %",
+      "3M %",
+      "6M Range %",
+      "20D Volatility",
+      "📈 Momentum Score",
+      "Price ↑",
+      "Price ↓",
+      "Score ↑",
+      "Score ↓",
+    ],
+  },
 ];
 
 const root = document.documentElement;
@@ -444,10 +729,10 @@ function formatCellValue(header, value, stock = null) {
   if (header === "Current Price") {
     return formatPrice(value);
   }
-  if (header === "Data Completeness %") {
+  if (header === "Data Completeness %" || header === "6M Range %") {
     return formatPercent(value, 0);
   }
-  if (header === "Expected Upside") {
+  if (header === "Expected Upside" || header === "1M %" || header === "3M %") {
     return formatPercent(value, 1, true);
   }
   if (
@@ -457,7 +742,8 @@ function formatCellValue(header, value, stock = null) {
     header === "Worst Case" ||
     header === "Probable Case" ||
     header === "Best Case" ||
-    header === "Risk Spread"
+    header === "Risk Spread" ||
+    header === "20D Volatility"
   ) {
     return formatPercent(value, 1);
   }
@@ -466,6 +752,7 @@ function formatCellValue(header, value, stock = null) {
   }
   if (
     header === "Current Rank" ||
+    header === "Total Analysts" ||
     header === "Buy" ||
     header === "Hold" ||
     header === "Sell" ||
@@ -494,20 +781,33 @@ function formatCellValue(header, value, stock = null) {
 
 // --- FLOATING TOOLTIP PORTAL ---
 const floatingTooltip = document.getElementById("floatingTooltip");
+const TOOLTIP_TRIGGER_SELECTOR = "[data-tooltip-key], [data-tooltip-desc]";
 
 function showTooltipFor(trigger) {
   if (!floatingTooltip || !trigger) return;
+  let title = "";
+  let desc = "";
+  let formula = "";
+
   const key = trigger.dataset.tooltipKey;
-  const meta = METRIC_META[key];
-  if (!meta) return;
+  if (key && METRIC_META[key]) {
+    title = METRIC_META[key].label;
+    desc = METRIC_META[key].desc;
+    formula = METRIC_META[key].formula || "";
+  } else if (trigger.dataset.tooltipDesc) {
+    title = trigger.dataset.tooltipTitle || "Details";
+    desc = trigger.dataset.tooltipDesc;
+  } else {
+    return;
+  }
 
   activeTooltipTrigger = trigger;
-  const formulaHtml = meta.formula
-    ? `<div class="floating-tooltip__formula">${escapeHtml(meta.formula)}</div>`
+  const formulaHtml = formula
+    ? `<div class="floating-tooltip__formula">${escapeHtml(formula)}</div>`
     : "";
   floatingTooltip.innerHTML = `
-    <div class="floating-tooltip__title">${escapeHtml(meta.label)}</div>
-    <div class="floating-tooltip__desc">${escapeHtml(meta.desc)}</div>
+    <div class="floating-tooltip__title">${escapeHtml(title)}</div>
+    <div class="floating-tooltip__desc">${escapeHtml(desc)}</div>
     ${formulaHtml}
   `;
   floatingTooltip.classList.remove("hidden");
@@ -537,25 +837,25 @@ function hideTooltip() {
 }
 
 document.addEventListener("mouseover", (e) => {
-  const btn = e.target.closest(".info-btn[data-tooltip-key]");
-  if (btn) showTooltipFor(btn);
+  const trigger = e.target.closest(TOOLTIP_TRIGGER_SELECTOR);
+  if (trigger) showTooltipFor(trigger);
 });
 
 document.addEventListener("mouseout", (e) => {
-  const btn = e.target.closest(".info-btn[data-tooltip-key]");
-  if (btn && btn === activeTooltipTrigger) {
+  const trigger = e.target.closest(TOOLTIP_TRIGGER_SELECTOR);
+  if (trigger && trigger === activeTooltipTrigger) {
     hideTooltip();
   }
 });
 
 document.addEventListener("focusin", (e) => {
-  const btn = e.target.closest(".info-btn[data-tooltip-key]");
-  if (btn) showTooltipFor(btn);
+  const trigger = e.target.closest(TOOLTIP_TRIGGER_SELECTOR);
+  if (trigger) showTooltipFor(trigger);
 });
 
 document.addEventListener("focusout", (e) => {
-  const btn = e.target.closest(".info-btn[data-tooltip-key]");
-  if (btn && btn === activeTooltipTrigger) {
+  const trigger = e.target.closest(TOOLTIP_TRIGGER_SELECTOR);
+  if (trigger && trigger === activeTooltipTrigger) {
     hideTooltip();
   }
 });
@@ -564,7 +864,10 @@ document.addEventListener("click", (e) => {
   const btn = e.target.closest(".info-btn[data-tooltip-key]");
   if (btn) {
     e.stopPropagation();
-    if (activeTooltipTrigger === btn && !floatingTooltip.classList.contains("hidden")) {
+    if (
+      activeTooltipTrigger === btn &&
+      !floatingTooltip.classList.contains("hidden")
+    ) {
       hideTooltip();
     } else {
       showTooltipFor(btn);
@@ -602,39 +905,88 @@ function restoreFocus(el) {
   }
 }
 
-// --- COLUMN PERSISTENCE ---
+// --- COLUMN PRESETS & PERSISTENCE ---
+function ensureTickerIncluded(cols) {
+  const next = [...cols];
+  if (allColumns.includes("Ticker") && !next.includes("Ticker")) {
+    next.push("Ticker");
+  }
+  return next.sort((a, b) => allColumns.indexOf(a) - allColumns.indexOf(b));
+}
+
+function getPresetColumns(presetName) {
+  if (presetName === "all") {
+    return [...allColumns];
+  }
+  const presetCols = COLUMN_PRESETS[presetName] || COLUMN_PRESETS.overview;
+  return ensureTickerIncluded(presetCols.filter((col) => allColumns.includes(col)));
+}
+
 function getDefaultVisibleColumns() {
-  return allColumns.filter((col) => !defaultHidden.includes(col));
+  return getPresetColumns("overview");
+}
+
+function updatePresetButtonsUI() {
+  document
+    .querySelectorAll("#columnPresetControls button[data-preset]")
+    .forEach((btn) => {
+      btn.classList.toggle(
+        "segmented-btn--active",
+        btn.dataset.preset === activePreset,
+      );
+    });
+}
+
+function applyColumnPreset(presetName) {
+  if (!Object.prototype.hasOwnProperty.call(COLUMN_PRESETS, presetName)) {
+    return;
+  }
+  activePreset = presetName;
+  visibleColumns = getPresetColumns(presetName);
+  updatePresetButtonsUI();
+  saveVisibleColumns();
+  buildColumnToggles();
+  sortAndRenderTable();
 }
 
 function loadVisibleColumns() {
   let restored = null;
+  let restoredPreset = "overview";
   try {
     const raw = localStorage.getItem(COLUMNS_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        const savedSet = new Set(parsed);
+      if (parsed && typeof parsed === "object" && Array.isArray(parsed.columns)) {
+        const savedSet = new Set(parsed.columns);
         const filtered = allColumns.filter((col) => savedSet.has(col));
         if (filtered.length > 0) {
-          restored = filtered;
+          restored = ensureTickerIncluded(filtered);
+          restoredPreset =
+            typeof parsed.preset === "string" &&
+            Object.prototype.hasOwnProperty.call(COLUMN_PRESETS, parsed.preset)
+              ? parsed.preset
+              : null;
         }
       }
     }
   } catch {
     // Ignore storage errors
   }
-  const cols = restored || getDefaultVisibleColumns();
-  if (allColumns.includes("Ticker") && !cols.includes("Ticker")) {
-    cols.unshift("Ticker");
-    cols.sort((a, b) => allColumns.indexOf(a) - allColumns.indexOf(b));
+
+  if (restored) {
+    activePreset = restoredPreset;
+    return restored;
   }
-  return cols;
+  activePreset = "overview";
+  return getDefaultVisibleColumns();
 }
 
 function saveVisibleColumns() {
   try {
-    localStorage.setItem(COLUMNS_STORAGE_KEY, JSON.stringify(visibleColumns));
+    localStorage.setItem(
+      COLUMNS_STORAGE_KEY,
+      JSON.stringify({ preset: activePreset, columns: visibleColumns }),
+    );
   } catch {
     // Ignore storage errors
   }
@@ -647,6 +999,117 @@ function updateColumnsButtonLabel() {
   const isOpen = !drawer.classList.contains("hidden");
   btn.setAttribute("aria-expanded", String(isOpen));
   btn.textContent = `Columns (${visibleColumns.length}/${allColumns.length}) ${isOpen ? "▴" : "▾"}`;
+}
+
+// --- DERIVED HISTORICAL METRICS & RATINGS STALENESS ---
+function computeDerivedHistoryMetrics(ticker) {
+  const fullSeries = getTickerSeries(ticker);
+  const pts = fullSeries.filter(
+    (pt) => pt.date && isFiniteNum(pt.price) && pt.price > 0,
+  );
+  if (!pts.length) {
+    return {
+      "1M %": null,
+      "3M %": null,
+      "6M Range %": null,
+      "20D Volatility": null,
+    };
+  }
+
+  const latestPt = pts[pts.length - 1];
+
+  const pctSinceDays = (days) => {
+    const dt = new Date(`${latestPt.date}T00:00:00Z`);
+    dt.setUTCDate(dt.getUTCDate() - days);
+    const cutoff = dt.toISOString().slice(0, 10);
+    let basePt = null;
+    for (let i = pts.length - 1; i >= 0; i--) {
+      if (pts[i].date <= cutoff) {
+        basePt = pts[i];
+        break;
+      }
+    }
+    if (!basePt || basePt.price <= 0) return null;
+    return Number((((latestPt.price - basePt.price) / basePt.price) * 100).toFixed(1));
+  };
+
+  const dt6 = new Date(`${latestPt.date}T00:00:00Z`);
+  dt6.setUTCDate(dt6.getUTCDate() - 180);
+  const cutoff6 = dt6.toISOString().slice(0, 10);
+  const pts6 = pts.filter((pt) => pt.date >= cutoff6);
+  let range6m = null;
+  if (pts6.length >= 5) {
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const pt of pts6) {
+      if (pt.price < lo) lo = pt.price;
+      if (pt.price > hi) hi = pt.price;
+    }
+    range6m = hi > lo ? Math.round(((latestPt.price - lo) / (hi - lo)) * 100) : 50;
+  }
+
+  const recent = pts.slice(-21);
+  let vol20d = null;
+  if (recent.length >= 10) {
+    const rets = [];
+    for (let i = 1; i < recent.length; i++) {
+      rets.push((recent[i].price - recent[i - 1].price) / recent[i - 1].price);
+    }
+    const mean = rets.reduce((acc, r) => acc + r, 0) / rets.length;
+    const variance =
+      rets.reduce((acc, r) => acc + (r - mean) ** 2, 0) / (rets.length - 1);
+    vol20d = Number((Math.sqrt(variance) * Math.sqrt(252) * 100).toFixed(1));
+  }
+
+  return {
+    "1M %": pctSinceDays(30),
+    "3M %": pctSinceDays(90),
+    "6M Range %": range6m,
+    "20D Volatility": vol20d,
+  };
+}
+
+function evaluateStockSignals(stock) {
+  const matched = [];
+  let signalScore = 0;
+  for (const sig of SIGNAL_DEFS) {
+    if (sig.test(stock)) {
+      matched.push(sig.id);
+      if (sig.tone === "positive") signalScore += 2;
+      else if (sig.tone === "neutral") signalScore += 1;
+      else signalScore -= 1;
+    }
+  }
+  return { matched, signalScore };
+}
+
+function renderRatingsBadge(snapshotDateStr, updatedDateStr) {
+  const badge = document.getElementById("ratings-status-badge");
+  const dateSpan = document.getElementById("ratings-updated-date");
+  if (!badge || !dateSpan) return;
+
+  if (!updatedDateStr) {
+    badge.classList.add("hidden");
+    badge.classList.remove("status-badge--warn");
+    return;
+  }
+
+  const refDateStr = snapshotDateStr || new Date().toISOString().slice(0, 10);
+  const refMs = Date.parse(`${refDateStr}T00:00:00Z`);
+  const updMs = Date.parse(`${updatedDateStr}T00:00:00Z`);
+  const ageDays =
+    Number.isFinite(refMs) && Number.isFinite(updMs)
+      ? Math.max(0, Math.round((refMs - updMs) / 86400000))
+      : null;
+
+  const isStale = ageDays !== null && ageDays > 30;
+  badge.classList.toggle("status-badge--warn", isStale);
+  dateSpan.textContent =
+    ageDays !== null ? `${updatedDateStr} (${ageDays}d)` : updatedDateStr;
+  badge.title = isStale
+    ? `Manual_Analyst_Ratings.xlsx was last updated ${updatedDateStr} (${ageDays} days before snapshot) — consider refreshing targets.`
+    : `Manual_Analyst_Ratings.xlsx updated ${updatedDateStr}${ageDays !== null ? ` (${ageDays}d old)` : ""}.`;
+  badge.classList.remove("hidden");
 }
 
 // --- TREND MODAL LOGIC ---
@@ -795,25 +1258,37 @@ function closeTrendModal() {
 // --- METHODOLOGY GLOSSARY MODAL ---
 function buildMethodologyGlossary() {
   const container = document.getElementById("methodologyGlossaryBody");
-  if (!container) return;
+  if (container) {
+    const metricEntries = Object.entries(METRIC_META).filter(
+      ([, meta]) => !meta.uiOnly,
+    );
+    container.innerHTML = metricEntries
+      .map(([, meta]) => {
+        const formulaHtml = meta.formula
+          ? `<div class="glossary-item__formula">${escapeHtml(meta.formula)}</div>`
+          : "";
+        return `
+          <div class="glossary-item">
+            <div class="glossary-item__name">${escapeHtml(meta.label)}</div>
+            <div class="glossary-item__desc">${escapeHtml(meta.desc)}</div>
+            ${formulaHtml}
+          </div>
+        `;
+      })
+      .join("");
+  }
 
-  const metricEntries = Object.entries(METRIC_META).filter(
-    ([, meta]) => !meta.uiOnly,
-  );
-  container.innerHTML = metricEntries
-    .map(([, meta]) => {
-      const formulaHtml = meta.formula
-        ? `<div class="glossary-item__formula">${escapeHtml(meta.formula)}</div>`
-        : "";
-      return `
+  const signalsContainer = document.getElementById("methodologySignalsBody");
+  if (signalsContainer) {
+    signalsContainer.innerHTML = SIGNAL_DEFS.map(
+      (sig) => `
         <div class="glossary-item">
-          <div class="glossary-item__name">${escapeHtml(meta.label)}</div>
-          <div class="glossary-item__desc">${escapeHtml(meta.desc)}</div>
-          ${formulaHtml}
+          <div class="glossary-item__name">${escapeHtml(sig.label)}</div>
+          <div class="glossary-item__desc">${escapeHtml(sig.desc)}</div>
         </div>
-      `;
-    })
-    .join("");
+      `,
+    ).join("");
+  }
 }
 
 function openMethodologyModal(triggerEl = null) {
@@ -1131,38 +1606,44 @@ async function initDashboard() {
           normalized["7-Day Rank Change Value"],
         );
       }
+      const derived = computeDerivedHistoryMetrics(normalized.Ticker);
+      Object.assign(normalized, derived);
+      const { matched, signalScore } = evaluateStockSignals(normalized);
+      normalized._signals = matched;
+      normalized._signalScore = signalScore;
+      normalized.Consensus = normalized["Adjusted Analyst Rating"] ?? null;
+      normalized.Signals = matched.length ? matched.join(",") : null;
       return normalized;
     });
 
     if (snapshotDate) {
       document.getElementById("last-updated-date").textContent = snapshotDate;
     }
+    renderRatingsBadge(snapshotDate, ratingsUpdatedDate);
 
-    allColumns = Object.keys(masterData[0]).filter(
-      (col) => !hiddenForever.includes(col),
+    const rawKeySet = new Set();
+    masterData.forEach((row) => {
+      Object.keys(row).forEach((k) => {
+        if (!hiddenForever.includes(k)) rawKeySet.add(k);
+      });
+    });
+
+    const canonicalOrder = COLUMN_CATEGORIES.flatMap((cat) => cat.cols);
+    const orderedCols = canonicalOrder.filter((col) => rawKeySet.has(col));
+    const remainingCols = [...rawKeySet].filter(
+      (col) => !orderedCols.includes(col) && col !== "⭐ Composite Score",
     );
-
-    const priorityColumns = [
-      "Current Rank",
-      "Rank Change",
-      "7-Day Rank Change",
-      "Ticker",
-    ];
-
     allColumns = [
-      ...priorityColumns.filter((col) => allColumns.includes(col)),
-      ...allColumns.filter(
-        (col) =>
-          !priorityColumns.includes(col) && col !== "⭐ Composite Score",
-      ),
+      ...orderedCols.filter((col) => col !== "⭐ Composite Score"),
+      ...remainingCols,
     ];
-
-    if (Object.keys(masterData[0]).includes("⭐ Composite Score")) {
+    if (rawKeySet.has("⭐ Composite Score")) {
       allColumns.push("⭐ Composite Score");
     }
 
     visibleColumns = loadVisibleColumns();
 
+    updatePresetButtonsUI();
     buildColumnToggles();
     populateIndustryDropdown(masterData);
     applyFilters();
@@ -1183,47 +1664,80 @@ async function initDashboard() {
 // --- COLUMN TOGGLE UI ---
 function buildColumnToggles() {
   const container = document.getElementById("column-toggles");
+  if (!container) return;
   container.innerHTML = "";
 
-  allColumns.forEach((col) => {
-    const isActive = visibleColumns.includes(col);
-    const isLocked = col === "Ticker";
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.dataset.columnKey = col;
-    btn.className = `column-chip ${isActive ? "column-chip--active" : "column-chip--inactive"}${isLocked ? " column-chip--locked" : ""}`;
-    btn.setAttribute("aria-pressed", String(isActive));
-    if (isLocked) {
-      btn.setAttribute("aria-disabled", "true");
-      btn.title = "Ticker column is pinned and always visible";
-    }
-    btn.textContent = getMetricLabel(col);
+  const categorizedSet = new Set();
+  const sections = COLUMN_CATEGORIES.map((cat) => ({
+    name: cat.name,
+    cols: cat.cols.filter((col) => {
+      if (!allColumns.includes(col)) return false;
+      categorizedSet.add(col);
+      return true;
+    }),
+  })).filter((sec) => sec.cols.length > 0);
 
-    btn.addEventListener("click", () => {
-      if (isLocked) return;
+  const extraCols = allColumns.filter((col) => !categorizedSet.has(col));
+  if (extraCols.length > 0) {
+    sections.push({ name: "Other Metrics", cols: extraCols });
+  }
 
-      if (visibleColumns.includes(col)) {
-        if (visibleColumns.length <= 1) return;
-        visibleColumns = visibleColumns.filter((c) => c !== col);
-      } else {
-        const originalIndex = allColumns.indexOf(col);
-        visibleColumns.splice(originalIndex, 0, col);
-        visibleColumns.sort(
-          (a, b) => allColumns.indexOf(a) - allColumns.indexOf(b),
-        );
+  sections.forEach((sec) => {
+    const sectionEl = document.createElement("div");
+    sectionEl.className = "columns-category";
+
+    const headingEl = document.createElement("div");
+    headingEl.className = "columns-category__title";
+    headingEl.textContent = sec.name;
+    sectionEl.appendChild(headingEl);
+
+    const chipsEl = document.createElement("div");
+    chipsEl.className = "chip-group";
+
+    sec.cols.forEach((col) => {
+      const isActive = visibleColumns.includes(col);
+      const isLocked = col === "Ticker";
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.dataset.columnKey = col;
+      btn.className = `column-chip ${isActive ? "column-chip--active" : "column-chip--inactive"}${isLocked ? " column-chip--locked" : ""}`;
+      btn.setAttribute("aria-pressed", String(isActive));
+      if (isLocked) {
+        btn.setAttribute("aria-disabled", "true");
+        btn.title = "Ticker column is pinned and always visible";
       }
+      btn.textContent = getMetricLabel(col);
 
-      const nowActive = visibleColumns.includes(col);
-      btn.classList.toggle("column-chip--active", nowActive);
-      btn.classList.toggle("column-chip--inactive", !nowActive);
-      btn.setAttribute("aria-pressed", String(nowActive));
+      btn.addEventListener("click", () => {
+        if (isLocked) return;
 
-      updateColumnsButtonLabel();
-      saveVisibleColumns();
-      sortAndRenderTable();
+        if (visibleColumns.includes(col)) {
+          if (visibleColumns.length <= 1) return;
+          visibleColumns = visibleColumns.filter((c) => c !== col);
+        } else {
+          visibleColumns.push(col);
+          visibleColumns.sort(
+            (a, b) => allColumns.indexOf(a) - allColumns.indexOf(b),
+          );
+        }
+
+        const nowActive = visibleColumns.includes(col);
+        btn.classList.toggle("column-chip--active", nowActive);
+        btn.classList.toggle("column-chip--inactive", !nowActive);
+        btn.setAttribute("aria-pressed", String(nowActive));
+
+        activePreset = null;
+        updatePresetButtonsUI();
+        updateColumnsButtonLabel();
+        saveVisibleColumns();
+        sortAndRenderTable();
+      });
+
+      chipsEl.appendChild(btn);
     });
 
-    container.appendChild(btn);
+    sectionEl.appendChild(chipsEl);
+    container.appendChild(sectionEl);
   });
 
   updateColumnsButtonLabel();
@@ -1417,12 +1931,76 @@ function renderTable(dataToRender) {
         renderedCell = cellValue
           ? `<span class="industry-cell"><span class="industry-dot" style="background:${color}"></span>${escapeHtml(cellValue)}</span>`
           : "-";
-      } else if (header === "Expected Upside") {
+      } else if (header === "Consensus") {
+        const total = stock["Total Analysts"] ?? 0;
+        const adj = stock["Adjusted Analyst Rating"];
+        if (total >= 2 && isFiniteNum(adj)) {
+          const buy = Math.round(stock.Buy ?? 0);
+          const hold = Math.round(stock.Hold ?? 0);
+          const sell = Math.round(stock.Sell ?? 0);
+          renderedCell = `
+            <span class="consensus-cell">
+              <span class="consensus-score">${escapeHtml(adj.toFixed(2))}</span>
+              <span class="consensus-split">${buy}B·${hold}H·${sell}S</span>
+              <span class="consensus-n">(${Math.round(total)})</span>
+            </span>`;
+        } else if (total === 1 && isFiniteNum(adj)) {
+          const singleLabel =
+            (stock.Buy ?? 0) > 0 ? "1B" : (stock.Hold ?? 0) > 0 ? "1H" : "1S";
+          renderedCell = `
+            <span class="consensus-cell" title="Single analyst coverage — consensus may be volatile">
+              <span class="consensus-score">${escapeHtml(adj.toFixed(2))}</span>
+              <span class="consensus-split">${singleLabel}</span>
+              <span class="consensus-warn" aria-label="Single analyst caution">⚠</span>
+            </span>`;
+        } else {
+          renderedCell = '<span class="consensus-none">No coverage</span>';
+        }
+      } else if (header === "Signals") {
+        const matchedIds = Array.isArray(stock._signals) ? stock._signals : [];
+        if (matchedIds.length === 0) {
+          renderedCell = '<span class="row-signals--empty">-</span>';
+        } else {
+          const toneRank = { positive: 0, neutral: 1, caution: 2 };
+          const sortedIds = [...matchedIds].sort(
+            (a, b) =>
+              (toneRank[SIGNAL_BY_ID[a]?.tone] ?? 9) -
+              (toneRank[SIGNAL_BY_ID[b]?.tone] ?? 9),
+          );
+          const shownIds = sortedIds.slice(0, 2);
+          const extraIds = sortedIds.slice(2);
+          const shownHtml = shownIds
+            .map((id) => {
+              const def = SIGNAL_BY_ID[id];
+              if (!def) return "";
+              return `<button type="button" class="signal-tag signal-tag--${def.tone}" data-signal-id="${escapeHtml(id)}" data-tooltip-key="sig_${escapeHtml(id)}">${escapeHtml(def.shortLabel)}</button>`;
+            })
+            .join("");
+          const extraHtml =
+            extraIds.length > 0
+              ? `<span class="signal-tag signal-tag--more" tabindex="0" data-tooltip-title="Additional Signals" data-tooltip-desc="${escapeHtml(extraIds.map((id) => SIGNAL_BY_ID[id]?.label || id).join(" · "))}">+${extraIds.length}</span>`
+              : "";
+          renderedCell = `<span class="row-signals">${shownHtml}${extraHtml}</span>`;
+        }
+      } else if (header === "Expected Upside" || header === "1M %" || header === "3M %") {
         if (typeof cellValue === "number" && !Number.isNaN(cellValue)) {
           if (cellValue > 0) classes.push("upside--pos");
           else if (cellValue < 0) classes.push("upside--neg");
         }
         renderedCell = escapeHtml(formatCellValue(header, cellValue, stock));
+      } else if (header === "6M Range %") {
+        if (typeof cellValue === "number" && !Number.isNaN(cellValue)) {
+          const pct = Math.max(0, Math.min(100, cellValue));
+          renderedCell = `
+            <span class="range-cell">
+              <span>${escapeHtml(formatPercent(cellValue, 0))}</span>
+              <span class="range-bar-track" aria-hidden="true">
+                <span class="range-bar-fill" style="width:${pct}%"></span>
+              </span>
+            </span>`;
+        } else {
+          renderedCell = "-";
+        }
       } else if (header === "⭐ Composite Score") {
         classes.push("table-cell--strong");
         if (typeof cellValue === "number" && !Number.isNaN(cellValue)) {
@@ -1694,16 +2272,15 @@ const sweetSpotPlugin = {
   afterDatasetsDraw(chart) {
     const { ctx, chartArea } = chart;
     if (!chartArea) return;
+    const text =
+      chart.options?.plugins?.sweetSpot?.text ||
+      "Sweet Spot: High Upside · Low Risk Spread";
     ctx.save();
     ctx.font = "600 11px system-ui, -apple-system, sans-serif";
     ctx.fillStyle = getThemeColor("--text-faint") || "#64748b";
     ctx.textAlign = "left";
     ctx.textBaseline = "top";
-    ctx.fillText(
-      "Sweet Spot: High Upside · Low Spread",
-      chartArea.left + 8,
-      chartArea.top + 8,
-    );
+    ctx.fillText(text, chartArea.left + 8, chartArea.top + 8);
     ctx.restore();
   },
 };
@@ -1719,12 +2296,27 @@ function updateRiskRewardChart(filteredData) {
     riskRewardChartInstance = null;
   }
 
+  const isVolAxis = activeRiskAxis === "volatility";
+  const xField = isVolAxis ? "20D Volatility" : "Risk Spread";
+  const xLabel = isVolAxis
+    ? "20D Volatility (Annualized %)"
+    : "Risk Spread (Best Case minus Worst Case)";
+  const sweetText = isVolAxis
+    ? "Sweet Spot: High Upside · Low 20D Volatility"
+    : "Sweet Spot: High Upside · Low Spread";
+
+  const subtitleEl = document.getElementById("riskRewardChart")
+    ?.closest(".panel")
+    ?.querySelector(".panel-subtitle");
+  if (subtitleEl) {
+    subtitleEl.textContent = isVolAxis
+      ? "Annualized 20D price volatility vs. PERT expected upside"
+      : "Analyst target spread vs. PERT expected upside";
+  }
+
   const validStocks = filteredData.filter(
     (stock) =>
-      typeof stock["Risk Spread"] === "number" &&
-      !Number.isNaN(stock["Risk Spread"]) &&
-      typeof stock["Expected Upside"] === "number" &&
-      !Number.isNaN(stock["Expected Upside"]),
+      isFiniteNum(stock[xField]) && isFiniteNum(stock["Expected Upside"]),
   );
 
   let outliers = [];
@@ -1738,21 +2330,19 @@ function updateRiskRewardChart(filteredData) {
     const uLo = uQ1 - 2.0 * uIqr;
     const uHi = uQ3 + 2.0 * uIqr;
 
-    const sortedSpreads = validStocks
-      .map((s) => s["Risk Spread"])
-      .sort((a, b) => a - b);
-    const sQ1 = quantileSorted(sortedSpreads, 0.25);
-    const sQ3 = quantileSorted(sortedSpreads, 0.75);
-    const sIqr = sQ3 - sQ1;
-    const sLo = sQ1 - 2.0 * sIqr;
-    const sHi = sQ3 + 2.0 * sIqr;
+    const sortedX = validStocks.map((s) => s[xField]).sort((a, b) => a - b);
+    const xQ1 = quantileSorted(sortedX, 0.25);
+    const xQ3 = quantileSorted(sortedX, 0.75);
+    const xIqr = xQ3 - xQ1;
+    const xLo = xQ1 - 2.0 * xIqr;
+    const xHi = xQ3 + 2.0 * xIqr;
 
     outliers = validStocks.filter(
       (s) =>
         s["Expected Upside"] > uHi ||
         s["Expected Upside"] < uLo ||
-        s["Risk Spread"] > sHi ||
-        s["Risk Spread"] < sLo,
+        s[xField] > xHi ||
+        s[xField] < xLo,
     );
   }
 
@@ -1777,7 +2367,12 @@ function updateRiskRewardChart(filteredData) {
 
   if (!displayStocks.length) {
     canvas.classList.add("hidden");
-    emptyEl?.classList.remove("hidden");
+    if (emptyEl) {
+      emptyEl.textContent = isVolAxis
+        ? "No stocks with both volatility and expected upside in the current filter."
+        : "No stocks with analyst target ranges in the current filter.";
+      emptyEl.classList.remove("hidden");
+    }
     return;
   }
 
@@ -1789,13 +2384,15 @@ function updateRiskRewardChart(filteredData) {
     const ind = stock.Industry || "Other";
     if (!byIndustry.has(ind)) byIndustry.set(ind, []);
     byIndustry.get(ind).push({
-      x: stock["Risk Spread"],
+      x: stock[xField],
       y: stock["Expected Upside"],
       ticker: stock.Ticker,
       industry: ind,
       composite: stock["⭐ Composite Score"],
       rank: stock["Current Rank"],
       price: stock["Current Price"],
+      riskSpread: stock["Risk Spread"],
+      volatility: stock["20D Volatility"],
     });
   });
 
@@ -1846,7 +2443,7 @@ function updateRiskRewardChart(filteredData) {
         x: {
           title: {
             display: true,
-            text: "Risk Spread (Best Case minus Worst Case)",
+            text: xLabel,
             color: chartTick,
           },
           ticks: {
@@ -1869,6 +2466,7 @@ function updateRiskRewardChart(filteredData) {
         },
       },
       plugins: {
+        sweetSpot: { text: sweetText },
         legend: {
           display: true,
           position: "top",
@@ -1896,12 +2494,22 @@ function updateRiskRewardChart(filteredData) {
                 typeof p.rank === "number" ? `#${Math.round(p.rank)}` : "-";
               const priceText =
                 typeof p.price === "number" ? formatPrice(p.price) : "-";
-              return [
+              const lines = [
                 `Expected Upside: ${p.y.toFixed(1)}%`,
-                `Risk Spread: ${p.x.toFixed(1)}%`,
+                isVolAxis
+                  ? `20D Volatility: ${p.volatility.toFixed(1)}%`
+                  : `Risk Spread: ${p.riskSpread.toFixed(1)}%`,
+              ];
+              if (isVolAxis && isFiniteNum(p.riskSpread)) {
+                lines.push(`Risk Spread: ${p.riskSpread.toFixed(1)}%`);
+              } else if (!isVolAxis && isFiniteNum(p.volatility)) {
+                lines.push(`20D Volatility: ${p.volatility.toFixed(1)}%`);
+              }
+              lines.push(
                 `Composite Score: ${scoreText} (${rankText})`,
                 `Current Price: ${priceText}`,
-              ];
+              );
+              return lines;
             },
           },
         },
@@ -1959,6 +2567,40 @@ function sortAndRenderTable() {
   renderTable(sorted);
 }
 
+function renderSignalFilterPills(baseFiltered) {
+  const container = document.getElementById("signal-filter-pills");
+  if (!container) return;
+
+  const counts = {};
+  SIGNAL_DEFS.forEach((sig) => {
+    counts[sig.id] = 0;
+  });
+  baseFiltered.forEach((stock) => {
+    if (Array.isArray(stock._signals)) {
+      stock._signals.forEach((id) => {
+        if (Object.prototype.hasOwnProperty.call(counts, id)) {
+          counts[id] += 1;
+        }
+      });
+    }
+  });
+
+  container.innerHTML = SIGNAL_DEFS.map((sig) => {
+    const count = counts[sig.id] || 0;
+    const isActive = activeSignals.has(sig.id);
+    const isEmpty = count === 0 && !isActive;
+    const classes = [
+      "signal-pill",
+      `signal-pill--${sig.tone}`,
+      isActive ? "signal-pill--active" : "",
+      isEmpty ? "signal-pill--empty" : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+    return `<button type="button" class="${classes}" data-signal-id="${escapeHtml(sig.id)}" data-tooltip-key="sig_${escapeHtml(sig.id)}" aria-pressed="${isActive}">${escapeHtml(sig.label)} <span class="signal-pill__count">${count}</span></button>`;
+  }).join("");
+}
+
 function applyFilters() {
   const searchInput = document.getElementById("searchInput");
   const clearBtn = document.getElementById("clearSearchBtn");
@@ -1969,7 +2611,7 @@ function applyFilters() {
     clearBtn.classList.toggle("hidden", searchTerm.length === 0);
   }
 
-  currentFilteredData = masterData.filter((stock) => {
+  const baseFiltered = masterData.filter((stock) => {
     const ticker = String(stock.Ticker || "").toUpperCase();
     const industry = String(stock.Industry || "").toUpperCase();
     const matchesSearch =
@@ -1978,6 +2620,19 @@ function applyFilters() {
       selectedIndustry === "ALL" || stock.Industry === selectedIndustry;
     return matchesSearch && matchesIndustry;
   });
+
+  renderSignalFilterPills(baseFiltered);
+
+  if (activeSignals.size > 0) {
+    const required = [...activeSignals];
+    currentFilteredData = baseFiltered.filter(
+      (stock) =>
+        Array.isArray(stock._signals) &&
+        required.every((id) => stock._signals.includes(id)),
+    );
+  } else {
+    currentFilteredData = baseFiltered;
+  }
 
   const filterCountEl = document.getElementById("filter-count");
   if (filterCountEl) {
@@ -1993,6 +2648,7 @@ function applyFilters() {
 function resetFilters() {
   document.getElementById("searchInput").value = "";
   document.getElementById("industryFilter").value = "ALL";
+  activeSignals.clear();
   applyFilters();
 }
 
@@ -2020,6 +2676,18 @@ if (tableHead) {
 const tableBody = document.getElementById("table-body");
 if (tableBody) {
   tableBody.addEventListener("click", (e) => {
+    const signalBtn = e.target.closest("button.signal-tag[data-signal-id]");
+    if (signalBtn) {
+      e.stopPropagation();
+      const id = signalBtn.dataset.signalId;
+      if (id) {
+        if (activeSignals.has(id)) activeSignals.delete(id);
+        else activeSignals.add(id);
+        hideTooltip();
+        applyFilters();
+      }
+      return;
+    }
     const emptyReset = e.target.closest("#emptyResetBtn");
     if (emptyReset) {
       resetFilters();
@@ -2056,6 +2724,43 @@ document
   .addEventListener("change", applyFilters);
 
 document
+  .getElementById("signal-filter-pills")
+  ?.addEventListener("click", (e) => {
+    const pill = e.target.closest("button[data-signal-id]");
+    if (!pill) return;
+    const id = pill.dataset.signalId;
+    if (id) {
+      if (activeSignals.has(id)) activeSignals.delete(id);
+      else activeSignals.add(id);
+      applyFilters();
+    }
+  });
+
+document
+  .getElementById("columnPresetControls")
+  ?.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-preset]");
+    if (!btn) return;
+    applyColumnPreset(btn.dataset.preset);
+  });
+
+document
+  .getElementById("riskAxisControls")
+  ?.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-risk-axis]");
+    if (!btn) return;
+    const nextAxis = btn.dataset.riskAxis;
+    if (nextAxis !== "spread" && nextAxis !== "volatility") return;
+    activeRiskAxis = nextAxis;
+    document
+      .querySelectorAll("#riskAxisControls button[data-risk-axis]")
+      .forEach((b) => {
+        b.classList.toggle("segmented-btn--active", b.dataset.riskAxis === nextAxis);
+      });
+    updateRiskRewardChart(currentFilteredData);
+  });
+
+document
   .getElementById("resetFiltersBtn")
   .addEventListener("click", resetFilters);
 
@@ -2068,14 +2773,12 @@ document
   });
 
 document.getElementById("resetColumnsBtn").addEventListener("click", () => {
-  visibleColumns = getDefaultVisibleColumns();
   try {
     localStorage.removeItem(COLUMNS_STORAGE_KEY);
   } catch {
     // Ignore storage errors
   }
-  buildColumnToggles();
-  sortAndRenderTable();
+  applyColumnPreset("overview");
 });
 
 document
