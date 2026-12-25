@@ -14,6 +14,7 @@ from scraper_utils import (
     _normalize_series,
     assign_daily_ranks,
     build_rankings_by_date,
+    calculate_direction_counts,
     calculate_momentum_score,
     format_rank_change,
 )
@@ -527,6 +528,89 @@ class TestScraperJsonLogic(unittest.TestCase):
         self.assertEqual(list(outputs["historical_export"]["tickers"].keys()), ["ACTIVE"])
         self.assertEqual(outputs["historical_export"]["dates"], ["2026-12-23", "2026-12-24"])
         json.dumps(outputs["historical_export"], allow_nan=False)
+
+    def test_composite_capped_prior_for_missing_analyst_data(self):
+        group = pd.DataFrame(
+            {
+                "Ticker": ["COV_STRONG", "UNCOV_STRONG", "UNCOV_WEAK", "MID_1", "MID_2"],
+                "Total Value Score": [90.0, 90.0, 10.0, 50.0, 60.0],
+                "Industry Value Score": [90.0, 90.0, 10.0, 50.0, 60.0],
+                "Expected Upside": [40.0, np.nan, np.nan, 15.0, 25.0],
+                "Risk Spread": [5.0, np.nan, np.nan, 20.0, 15.0],
+            }
+        )
+        scores = _calc_composite_for_group(group, missing_prior=45.0)
+        by_ticker = dict(zip(group["Ticker"], scores))
+
+        # Strong covered stock beats equally strong uncovered stock (no free 100s)
+        self.assertGreater(by_ticker["COV_STRONG"], by_ticker["UNCOV_STRONG"])
+        # Strong uncovered stock stays competitive rather than crushed
+        self.assertGreater(by_ticker["UNCOV_STRONG"], 65.0)
+        # Weak uncovered stock is not inflated upward toward 45
+        self.assertLess(by_ticker["UNCOV_WEAK"], 15.0)
+
+    def test_calculate_direction_counts_rolling_window_and_gap_bridging(self):
+        # 25 dates: 4 drops before window, then 20 recent transitions (14 rises + 1 bridged NaN rise + 4 drops)
+        dates = [f"2026-11-{day:02d}" for day in range(1, 26)]
+        prices = [100.0, 90.0, 80.0, 70.0, 60.0]
+        for step in range(1, 15):
+            prices.append(60.0 + step)
+        prices.append(np.nan)  # gap bridged as rise from 74.0 to 80.0
+        prices.append(80.0)
+        for step in range(1, 5):
+            prices.append(80.0 - step)
+
+        df = pd.DataFrame(
+            [{"Date": d, "Ticker": "T1", "Current Price": p} for d, p in zip(dates, prices)]
+        )
+        counts = calculate_direction_counts(df, "Current Price", "Price ↑", "Price ↓", window=20)
+        row = counts.iloc[0]
+        self.assertEqual(row["Price ↑"], 15)
+        self.assertEqual(row["Price ↓"], 4)
+
+    def test_rescore_historical_dataframe(self):
+        raw_df = pd.DataFrame(
+            [
+                {
+                    "Date": "2026-12-23",
+                    "Ticker": "A",
+                    "Industry": "Real_estate",
+                    "Current Price": 10.0,
+                    "P/E": 12.0,
+                    "EPS": 1.0,
+                    "P/B": 1.0,
+                    "P/S": 1.5,
+                    "EBIT": 20.0,
+                    "Liikevaihto": 100.0,
+                    "Osinkotuotto": 4.0,
+                    "Analyst Rating": 4.0,
+                    "Total Analysts": 5.0,
+                    "Total Value Score": 1.0,  # stale value to overwrite
+                },
+                {
+                    "Date": "2026-12-24",
+                    "Ticker": "A",
+                    "Industry": "Real_estate",
+                    "Current Price": 10.0,
+                    "P/E": 12.0,
+                    "EPS": 1.0,
+                    "P/B": 1.0,
+                    "P/S": 1.5,
+                    "EBIT": 20.0,
+                    "Liikevaihto": 100.0,
+                    "Osinkotuotto": 4.0,
+                    "Analyst Rating": 4.0,
+                    "Total Analysts": 5.0,
+                    "Total Value Score": 1.0,
+                },
+            ]
+        )
+        rescored = scraper_json.rescore_historical_dataframe(raw_df)
+        self.assertEqual(len(rescored), 2)
+        self.assertEqual(list(rescored["Industry"].unique()), ["Real Estate"])
+        self.assertAlmostEqual(rescored["EBIT Margin %"].iloc[0], 20.0)
+        self.assertAlmostEqual(rescored["Earnings Yield %"].iloc[0], 10.0)
+        self.assertGreater(rescored["Total Value Score"].iloc[0], 50.0)
 
 
 if __name__ == "__main__":

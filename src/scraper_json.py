@@ -17,6 +17,7 @@ from scraper_utils import (
     _calc_composite_for_group,
     assign_daily_ranks,
     build_rankings_by_date,
+    calculate_direction_counts,
     calculate_momentum_score,
     format_rank_change,
     sort_for_ranking,
@@ -53,8 +54,21 @@ USER_AGENT = (
 DEFAULT_CONCURRENCY = 3
 MAX_RETRIES = 2
 REQUEST_DELAY_SECONDS = 0.35
+MOMENTUM_WINDOW_DAYS = 20
 MIN_SUCCESS_RATIO = 0.80
 MAX_MISSING_PRICE_RATIO = 0.20
+
+DERIVED_SCORE_COLUMNS = [
+    "EBIT Margin %",
+    "Earnings Yield %",
+    "Expected Upside",
+    "Risk Spread",
+    "Adjusted Analyst Rating",
+    "Total Value Score",
+    "Industry Value Score",
+    "Data Completeness %",
+    "⭐ Composite Score",
+]
 
 
 def get_today_str() -> str:
@@ -400,26 +414,19 @@ def build_dashboard_outputs(final_df: pd.DataFrame, today_str: str) -> dict:
     rankings_by_date = build_rankings_by_date(df)
     previous_ranks = rankings_by_date.get(last_date, {}) if last_date else {}
 
-    print("Calculating momentum counts (period-over-period consecutive changes)...")
+    print(
+        f"Calculating rolling {MOMENTUM_WINDOW_DAYS}-day momentum counts "
+        "(period-over-period consecutive changes)..."
+    )
     if "Current Price" in df.columns:
-        price_pivot = df.pivot_table(
-            index="Ticker", columns="Date", values="Current Price", aggfunc="last"
+        momentum_price = calculate_direction_counts(
+            df, "Current Price", "Price ↑", "Price ↓", window=MOMENTUM_WINDOW_DAYS
         )
-        price_sorted = price_pivot[sorted(price_pivot.columns)]
-        price_consec = price_sorted.diff(axis=1).iloc[:, 1:]
-        price_pos = (price_consec > 0).sum(axis=1).rename("Price ↑")
-        price_neg = (price_consec < 0).sum(axis=1).rename("Price ↓")
-        momentum_price = pd.concat([price_pos, price_neg], axis=1).reset_index()
         today_df = today_df.merge(momentum_price, on="Ticker", how="left")
 
-    score_pivot = df.pivot_table(
-        index="Ticker", columns="Date", values="⭐ Composite Score", aggfunc="last"
+    momentum_score = calculate_direction_counts(
+        df, "⭐ Composite Score", "Score ↑", "Score ↓", window=MOMENTUM_WINDOW_DAYS
     )
-    score_sorted = score_pivot[sorted(score_pivot.columns)]
-    score_consec = score_sorted.diff(axis=1).iloc[:, 1:]
-    score_pos = (score_consec > 0).sum(axis=1).rename("Score ↑")
-    score_neg = (score_consec < 0).sum(axis=1).rename("Score ↓")
-    momentum_score = pd.concat([score_pos, score_neg], axis=1).reset_index()
     today_df = today_df.merge(momentum_score, on="Ticker", how="left")
 
     print("Computing composite and momentum scores...")
@@ -566,15 +573,53 @@ def append_run_log(
         log_file.write(log_message)
 
 
+def rescore_historical_dataframe(df: pd.DataFrame) -> pd.DataFrame:
+    """Re-apply current scoring logic independently across every historical date."""
+    if df.empty:
+        return df.copy()
+
+    cleaned = df.copy()
+    cleaned["Date"] = pd.to_datetime(cleaned["Date"]).dt.strftime("%Y-%m-%d")
+    if "Industry" in cleaned.columns:
+        cleaned["Industry"] = cleaned["Industry"].replace({"Real_estate": "Real Estate"})
+    cleaned = cleaned.drop_duplicates(subset=["Date", "Ticker"], keep="last").reset_index(
+        drop=True
+    )
+    cleaned = cleaned.drop(columns=DERIVED_SCORE_COLUMNS, errors="ignore")
+
+    rescored_groups = []
+    for run_date in sorted(cleaned["Date"].dropna().unique()):
+        day_df = cleaned[cleaned["Date"] == run_date].copy()
+        rescored_groups.append(apply_weighted_scoring(day_df))
+
+    if not rescored_groups:
+        return cleaned
+
+    return pd.concat(rescored_groups, ignore_index=True)
+
+
 def run_pipeline(
     recompute_only: bool = False,
+    rescore_history: bool = False,
     concurrency: int = DEFAULT_CONCURRENCY,
     target_date: str | None = None,
 ) -> dict:
-    """Run either the full scraping pipeline or recompute outputs from stored history."""
+    """Run scraping, historical rescoring, or dashboard recomputation."""
     start_time = time.time()
 
-    if recompute_only:
+    if rescore_history:
+        print("Running in --rescore-history mode across all stored historical dates...")
+        final_df = load_master_history()
+        if final_df is None or final_df.empty:
+            raise FileNotFoundError(
+                f"No master history found at {MASTER_JSONL_PATH} or {LEGACY_MASTER_JSON_PATH}."
+            )
+        rescored_df = rescore_historical_dataframe(final_df)
+        today_str = target_date or str(rescored_df["Date"].max())
+        outputs = build_dashboard_outputs(rescored_df, today_str)
+        save_master_history(outputs["final_df"], MASTER_JSONL_PATH)
+        export_web_assets(outputs, WEB_DATA_DIR)
+    elif recompute_only:
         print("Running in --recompute-only mode from stored master history...")
         final_df = load_master_history()
         if final_df is None or final_df.empty:
@@ -625,6 +670,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Recompute dashboard outputs from existing master history without scraping.",
     )
     parser.add_argument(
+        "--rescore-history",
+        action="store_true",
+        help="Re-apply the scoring engine across all historical dates and regenerate outputs.",
+    )
+    parser.add_argument(
         "--concurrency",
         type=int,
         default=DEFAULT_CONCURRENCY,
@@ -643,6 +693,7 @@ def main() -> None:
     args = parse_args()
     run_pipeline(
         recompute_only=args.recompute_only,
+        rescore_history=args.rescore_history,
         concurrency=args.concurrency,
         target_date=args.target_date,
     )

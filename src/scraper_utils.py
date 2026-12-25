@@ -73,37 +73,85 @@ def _normalize_series(s, invert=False, clip_pct=(5, 95)):
     return (100 - scaled) if invert else scaled
 
 
-def _calc_composite_for_group(group):
-    W_TOTAL = 0.35
-    W_INDUSTRY = 0.20
-    W_UPSIDE = 0.30
-    W_RISK = 0.15
+def _calc_composite_for_group(group, missing_prior: float = 45.0):
+    specs = [
+        ("Total Value Score", 0.35, False),
+        ("Industry Value Score", 0.20, False),
+        ("Expected Upside", 0.30, False),
+        ("Risk Spread", 0.15, True),
+    ]
 
-    score_parts = []
-    weight_parts = []
+    norm_parts = []
+    obs_score_parts = []
+    obs_weight_parts = []
+    total_defined_weight = 0.0
 
-    if "Total Value Score" in group.columns:
-        norm = _normalize_series(group["Total Value Score"])
-        score_parts.append(norm * W_TOTAL)
-        weight_parts.append(norm.notna().astype(float) * W_TOTAL)
-    if "Industry Value Score" in group.columns:
-        norm = _normalize_series(group["Industry Value Score"])
-        score_parts.append(norm * W_INDUSTRY)
-        weight_parts.append(norm.notna().astype(float) * W_INDUSTRY)
-    if "Expected Upside" in group.columns:
-        norm = _normalize_series(group["Expected Upside"])
-        score_parts.append(norm * W_UPSIDE)
-        weight_parts.append(norm.notna().astype(float) * W_UPSIDE)
-    if "Risk Spread" in group.columns:
-        norm = _normalize_series(group["Risk Spread"], invert=True)
-        score_parts.append(norm * W_RISK)
-        weight_parts.append(norm.notna().astype(float) * W_RISK)
+    for col, weight, invert in specs:
+        if col in group.columns:
+            norm = _normalize_series(group[col], invert=invert)
+            norm_parts.append((norm, weight))
+            obs_score_parts.append(norm * weight)
+            obs_weight_parts.append(norm.notna().astype(float) * weight)
+            total_defined_weight += weight
 
-    if score_parts:
-        raw_sum = pd.concat(score_parts, axis=1).sum(axis=1, min_count=1)
-        total_weight = pd.concat(weight_parts, axis=1).sum(axis=1)
-        return (raw_sum / total_weight.replace(0, np.nan)).round(1)
-    return pd.Series(np.nan, index=group.index)
+    if not norm_parts or total_defined_weight == 0:
+        return pd.Series(np.nan, index=group.index)
+
+    obs_sum = pd.concat(obs_score_parts, axis=1).sum(axis=1, min_count=1)
+    obs_weight = pd.concat(obs_weight_parts, axis=1).sum(axis=1)
+    obs_avg = obs_sum / obs_weight.replace(0, np.nan)
+
+    fallback = np.minimum(obs_avg, missing_prior)
+    filled_sum = pd.concat(
+        [norm.fillna(fallback) * weight for norm, weight in norm_parts],
+        axis=1,
+    ).sum(axis=1, min_count=1)
+
+    result = np.where(obs_weight > 0, filled_sum / total_defined_weight, np.nan)
+    return pd.Series(result, index=group.index).round(1)
+
+
+def calculate_direction_counts(
+    df: pd.DataFrame,
+    value_col: str,
+    up_col: str,
+    down_col: str,
+    window: int = 20,
+) -> pd.DataFrame:
+    """Count positive and negative transitions over the last `window` periods per ticker."""
+    if (
+        df.empty
+        or value_col not in df.columns
+        or "Ticker" not in df.columns
+        or "Date" not in df.columns
+    ):
+        return pd.DataFrame(columns=["Ticker", up_col, down_col])
+
+    pivot = df.pivot_table(
+        index="Ticker",
+        columns="Date",
+        values=value_col,
+        aggfunc="last",
+        dropna=False,
+    )
+    if pivot.empty:
+        return pd.DataFrame(columns=["Ticker", up_col, down_col])
+
+    sorted_cols = sorted(pivot.columns)
+    recent_cols = sorted_cols[-(window + 1) :] if window and window > 0 else sorted_cols
+    recent = pivot[recent_cols]
+
+    records = []
+    for ticker, row in recent.iterrows():
+        diffs = row.dropna().diff().dropna()
+        records.append(
+            {
+                "Ticker": ticker,
+                up_col: int((diffs > 0).sum()),
+                down_col: int((diffs < 0).sum()),
+            }
+        )
+    return pd.DataFrame(records)
 
 
 def calculate_momentum_score(df: pd.DataFrame) -> pd.Series:

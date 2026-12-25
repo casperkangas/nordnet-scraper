@@ -21,7 +21,9 @@ const NUMERIC_COLUMNS = new Set([
   "Current Price",
   "Liikevaihto",
   "EBIT",
+  "EBIT Margin %",
   "EPS",
+  "Earnings Yield %",
   "Osinkotuotto",
   "P/E",
   "P/B",
@@ -85,7 +87,9 @@ const defaultHidden = [
   "P/S",
   "P/B",
   "EBIT",
+  "EBIT Margin %",
   "EPS",
+  "Earnings Yield %",
   "Price ↑",
   "Price ↓",
   "Score ↑",
@@ -198,6 +202,8 @@ function formatCellValue(header, value) {
   }
   if (
     header === "Osinkotuotto" ||
+    header === "EBIT Margin %" ||
+    header === "Earnings Yield %" ||
     header === "Worst Case" ||
     header === "Probable Case" ||
     header === "Best Case" ||

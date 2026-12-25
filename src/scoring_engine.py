@@ -1,39 +1,49 @@
-import pandas as pd
 import numpy as np
+import pandas as pd
 
-def apply_weighted_scoring(df):
+MAX_MISSING_PENALTY = 0.20
+PE_LOWER_FLOOR = 8.0
+
+
+def apply_weighted_scoring(df: pd.DataFrame) -> pd.DataFrame:
     """
-    Applies a weighted percentile ranking system to the stock data, 
-    tailored for long-term growth and compounding returns.
+    Apply a scale-independent, sector-fair weighted percentile scoring model
+    tailored for long-term quality and valuation discipline.
     """
     print("Calculating weighted Total and Industry percentile scores...")
     df = df.copy()
 
-    metrics_to_keep = [
-        "P/E", "EPS", "Osinko/osake", "Osinkotuotto", 
-        "P/B", "PEG", "P/S", "Liikevaihto", "EBIT", 
-        "Omistajia Nordnetissä*", "Analyst Rating", "Total Analysts",
-        "Worst Case", "Probable Case", "Best Case"
+    numeric_columns = [
+        "Current Price",
+        "P/E",
+        "EPS",
+        "Osinko/osake",
+        "Osinkotuotto",
+        "P/B",
+        "PEG",
+        "P/S",
+        "Liikevaihto",
+        "EBIT",
+        "Omistajia Nordnetissä*",
+        "Analyst Rating",
+        "Total Analysts",
+        "Worst Case",
+        "Probable Case",
+        "Best Case",
     ]
-    for col in metrics_to_keep:
+    for col in numeric_columns:
         if col in df.columns:
-            df[col] = pd.to_numeric(df[col], errors='coerce')
+            df[col] = pd.to_numeric(df[col], errors="coerce")
 
     # =========================================================
-    # 1. NEW: CALCULATE THE RISK METRICS & SPREAD
+    # 1. RISK METRICS & EXPECTED UPSIDE (PERT)
     # =========================================================
-    if "Worst Case" in df.columns and "Probable Case" in df.columns and "Best Case" in df.columns:
-        
-        # 1. Calculate Expected Upside using PERT (Inputs are already percentages)
-        df["Expected Upside"] = (df["Worst Case"] + (4 * df["Probable Case"]) + df["Best Case"]) / 6
-        
-        # SAFETY NET: If PERT fails because Worst/Best are blank, but Probable exists, use Probable.
+    if {"Worst Case", "Probable Case", "Best Case"}.issubset(df.columns):
+        df["Expected Upside"] = (
+            df["Worst Case"] + (4 * df["Probable Case"]) + df["Best Case"]
+        ) / 6
         df["Expected Upside"] = df["Expected Upside"].fillna(df["Probable Case"])
-        
-        # 2. Calculate the Spread (Volatility Percentage)
-        # Since the inputs are already percentages, the spread is just the absolute difference!
         df["Risk Spread"] = (df["Best Case"] - df["Worst Case"]).abs()
-        
     else:
         df["Expected Upside"] = np.nan
         if "Worst Case" not in df.columns:
@@ -41,159 +51,151 @@ def apply_weighted_scoring(df):
         df["Risk Spread"] = np.nan
 
     # =========================================================
-    # 2. BAYESIAN ADJUSTMENT FOR ANALYST RATINGS
+    # 2. DERIVED SCALE-INDEPENDENT PROFITABILITY METRICS
     # =========================================================
-    if "Analyst Rating" in df.columns and "Total Analysts" in df.columns:
-        # Calculate Bayesian average for Analyst Rating across covered stocks only
-        # This rewards stocks with a high rating AND a high number of analysts
+    if {"EBIT", "Liikevaihto"}.issubset(df.columns):
+        ebit_margin = np.where(
+            (df["Liikevaihto"] > 0) & df["EBIT"].notna(),
+            (df["EBIT"] / df["Liikevaihto"]) * 100.0,
+            np.nan,
+        )
+        df["EBIT Margin %"] = pd.Series(ebit_margin, index=df.index).round(2)
+    else:
+        df["EBIT Margin %"] = np.nan
+
+    if {"EPS", "Current Price"}.issubset(df.columns):
+        earnings_yield = np.where(
+            (df["Current Price"] > 0) & df["EPS"].notna(),
+            (df["EPS"] / df["Current Price"]) * 100.0,
+            np.nan,
+        )
+        df["Earnings Yield %"] = pd.Series(earnings_yield, index=df.index).round(2)
+    else:
+        df["Earnings Yield %"] = np.nan
+
+    # =========================================================
+    # 3. BAYESIAN ADJUSTMENT FOR ANALYST RATINGS
+    # =========================================================
+    if {"Analyst Rating", "Total Analysts"}.issubset(df.columns):
         covered_mask = df["Total Analysts"].fillna(0) > 0
         C = df.loc[covered_mask, "Total Analysts"].mean() if covered_mask.any() else np.nan
         m = df.loc[covered_mask, "Analyst Rating"].mean() if covered_mask.any() else np.nan
-        
+
         if pd.isna(m):
             m = 3.0
         if pd.isna(C) or C == 0:
             C = 1.0
-            
+
         v = df["Total Analysts"].fillna(0)
         R = df["Analyst Rating"]
-        
-        # Bayesian formula: (C * m + v * R) / (C + v)
-        # If there are no ratings at all, fallback to NaN so it's ignored in scoring
         df["Adjusted Analyst Rating"] = np.where(
             v > 0,
             (C * m + v * R) / (C + v),
-            np.nan
+            np.nan,
         )
+    elif "Analyst Rating" in df.columns:
+        df["Adjusted Analyst Rating"] = df["Analyst Rating"]
     else:
-        # Fallback if columns are missing
-        if "Analyst Rating" in df.columns:
-            df["Adjusted Analyst Rating"] = df["Analyst Rating"]
-        else:
-            df["Adjusted Analyst Rating"] = np.nan
+        df["Adjusted Analyst Rating"] = np.nan
 
     # =========================================================
-    # 3. METRIC THEORY, TARGETS, AND MULTIPLIER WEIGHTS
+    # 4. METRIC SPECS & MULTIPLIER WEIGHTS (SUM = 1.00)
     # =========================================================
-    # Total weights below equal 1.0 (100%) for a pure Fundamental Value Score.
-    #
-    # WEIGHT RATIONALE:
-    # P/E is reduced from 0.30 → 0.15 because PEG already contains P/E in its
-    # numerator (PEG = P/E ÷ EPS growth rate). Giving both equal high weight
-    # caused earnings valuation to dominate ~60% of the score redundantly.
-    # The freed weight is redistributed to Analyst Rating (professional consensus),
-    # EBIT (operating profitability — are they actually making money?), and
-    # EPS (earnings per share — core long-term compounder signal).
-    # P/B is trimmed slightly because it is less meaningful for asset-light
-    # tech and pharma firms common on OMXH.
+    pe_eff = (
+        df["P/E"].where(df["P/E"] > 0).clip(lower=PE_LOWER_FLOOR)
+        if "P/E" in df.columns
+        else pd.Series(np.nan, index=df.index, dtype=float)
+    )
+    ps_eff = (
+        df["P/S"].where(df["P/S"] > 0)
+        if "P/S" in df.columns
+        else pd.Series(np.nan, index=df.index, dtype=float)
+    )
+    pb_eff = (
+        df["P/B"].where(df["P/B"] > 0)
+        if "P/B" in df.columns
+        else pd.Series(np.nan, index=df.index, dtype=float)
+    )
+    peg_eff = (
+        df["PEG"].where(df["PEG"] > 0)
+        if "PEG" in df.columns
+        else pd.Series(np.nan, index=df.index, dtype=float)
+    )
+    div_yield = (
+        df["Osinkotuotto"]
+        if "Osinkotuotto" in df.columns
+        else pd.Series(np.nan, index=df.index, dtype=float)
+    )
 
-    target_metrics = {
-        # Valuation Anchor: Reward stocks trading close to a fair 15x P/E.
-        # Reduced from 0.30 to avoid double-counting with PEG.
-        "P/E": {"target": 15.0, "weight": 0.15}
-    }
-
-    higher_metrics = {
-        # Sentiment: Professional analyst consensus (1 to 5 scale).
-        # Raised from 0.10 — analyst consensus is a meaningful signal.
-        # Uses Bayesian adjusted rating to give more weight to ratings with higher analyst counts.
-        "Adjusted Analyst Rating": 0.15,
-
-        # Profitability: Higher EBIT = company actually generates operating profit.
-        # Activated from 0.0 — critical signal that was previously ignored.
-        "EBIT": 0.10,
-
-        # Growth: Higher EPS rewards profitable compounders.
-        # Activated from 0.0 — key long-term signal.
-        "EPS": 0.10,
-
-        # Unweighted tracking metrics (kept at 0.0 to prevent engine crashes,
-        # but completely excluded from the actual mathematical ranking).
-        "Osinkotuotto": 0.0,
-        "Omistajia Nordnetissä*": 0.0,
-        "Liikevaihto": 0.0
-    }
-
-    lower_metrics = {
-        # Growth Anchor: PEG is the most complete valuation metric as it
-        # normalises P/E by earnings growth. Primary driver of the score.
-        "PEG": 0.25,
-
-        # Asset Valuation: Price to Book value.
-        # Trimmed from 0.15 — less relevant for asset-light OMXH sectors.
-        "P/B": 0.10,
-
-        # Revenue Valuation: Price to Sales — universally applicable.
-        "P/S": 0.15
-    }
+    # Tuple format: (label, transformed_series, higher_is_better, weight)
+    metric_specs = [
+        ("P/E", pe_eff, False, 0.15),
+        ("P/S", ps_eff, False, 0.15),
+        ("P/B", pb_eff, False, 0.12),
+        ("PEG", peg_eff, False, 0.08),
+        ("Earnings Yield %", df["Earnings Yield %"], True, 0.15),
+        ("EBIT Margin %", df["EBIT Margin %"], True, 0.15),
+        ("Osinkotuotto", div_yield, True, 0.05),
+        ("Adjusted Analyst Rating", df["Adjusted Analyst Rating"], True, 0.15),
+    ]
 
     # =========================================================
-    # 4. THE MATHEMATICAL ENGINE
+    # 5. PERCENTILE RANKING ENGINE
     # =========================================================
-    
     total_points = pd.Series(0.0, index=df.index)
     total_weights = pd.Series(0.0, index=df.index)
     ind_points = pd.Series(0.0, index=df.index)
     ind_weights = pd.Series(0.0, index=df.index)
+    ind_max_weights = pd.Series(0.0, index=df.index)
 
-    def process_metric(rank_series, ind_rank_series, weight):
-        valid_mask = rank_series.notna()
-        total_points[valid_mask] += rank_series[valid_mask] * weight
-        total_weights[valid_mask] += weight
-        ind_points[valid_mask] += ind_rank_series[valid_mask] * weight
-        ind_weights[valid_mask] += weight
+    max_possible_weight = sum(weight for _, _, _, weight in metric_specs)
 
-    for metric, config in target_metrics.items():
-        if config["weight"] <= 0:
-            continue
-        if metric in df.columns:
-            dist = (df[metric] - config["target"]).abs()
-            t_rank = dist.rank(ascending=False, pct=True)
-            i_rank = df.groupby('Industry')[metric].apply(
-                lambda x: (x - config["target"]).abs().rank(ascending=False, pct=True)
-            ).reset_index(level=0, drop=True)
-            process_metric(t_rank, i_rank, config["weight"])
-
-    for metric, weight in higher_metrics.items():
+    for _label, series, higher_better, weight in metric_specs:
         if weight <= 0:
             continue
-        if metric in df.columns:
-            t_rank = df[metric].rank(ascending=True, pct=True)
-            i_rank = df.groupby('Industry')[metric].rank(ascending=True, pct=True)
-            process_metric(t_rank, i_rank, weight)
 
-    for metric, weight in lower_metrics.items():
-        if weight <= 0:
-            continue
-        if metric in df.columns:
-            t_rank = df[metric].rank(ascending=False, pct=True)
-            i_rank = df.groupby('Industry')[metric].rank(ascending=False, pct=True)
-            process_metric(t_rank, i_rank, weight)
+        t_rank = series.rank(ascending=higher_better, pct=True)
+        valid_t = t_rank.notna()
+        total_points[valid_t] += t_rank[valid_t] * weight
+        total_weights[valid_t] += weight
+
+        if "Industry" in df.columns:
+            ind_counts = series.groupby(df["Industry"], dropna=False).transform("count")
+            i_rank = series.groupby(df["Industry"], dropna=False).rank(
+                ascending=higher_better, pct=True
+            )
+            i_rank = i_rank.where(ind_counts >= 2, np.nan)
+            valid_i = i_rank.notna()
+            ind_points[valid_i] += i_rank[valid_i] * weight
+            ind_weights[valid_i] += weight
+            ind_max_weights += np.where(ind_counts >= 2, weight, 0.0)
 
     # =========================================================
-    # 5. FINAL CALCULATION & DATA COVERAGE PENALTY
+    # 6. FINAL CALCULATION & GENTLE COMPLETENESS FACTOR
     # =========================================================
-    
-    # 1. Calculate the raw base score (ignoring missing data)
-    raw_total_score = np.where(total_weights > 0, (total_points / total_weights) * 100, np.nan)
-    raw_ind_score = np.where(ind_weights > 0, (ind_points / ind_weights) * 100, np.nan)
-    
-    # 2. Calculate the "Data Completeness" ratio dynamically
-    # We safely sum up all the weights you defined in your dictionaries above
-    max_target_weight = sum(config["weight"] for config in target_metrics.values())
-    max_higher_weight = sum(higher_metrics.values())
-    max_lower_weight = sum(lower_metrics.values())
-    
-    max_possible_weight = max_target_weight + max_higher_weight + max_lower_weight
-    
-    # Ratio will be exactly between 0.0 and 1.0
-    coverage_ratio = total_weights / max_possible_weight
-    
-    # 3. Apply the penalty multiplier
-    df["Total Value Score"] = (raw_total_score * coverage_ratio).round(2)
-    df["Industry Value Score"] = (raw_ind_score * coverage_ratio).round(2)
-    
-    # 4. Add a transparency column so you can see exactly how much data a stock had
-    df["Data Completeness %"] = (coverage_ratio * 100).round(0)
+    raw_total_score = np.where(
+        total_weights > 0, (total_points / total_weights) * 100.0, np.nan
+    )
+    raw_ind_score = np.where(
+        ind_weights > 0, (ind_points / ind_weights) * 100.0, np.nan
+    )
+
+    coverage_ratio = (
+        total_weights / max_possible_weight if max_possible_weight > 0 else 0.0
+    )
+    ind_coverage_ratio = np.where(
+        ind_max_weights > 0, ind_weights / ind_max_weights, 0.0
+    )
+
+    total_multiplier = (1.0 - MAX_MISSING_PENALTY) + MAX_MISSING_PENALTY * coverage_ratio
+    ind_multiplier = (1.0 - MAX_MISSING_PENALTY) + MAX_MISSING_PENALTY * ind_coverage_ratio
+
+    df["Total Value Score"] = pd.Series(
+        raw_total_score * total_multiplier, index=df.index
+    ).round(2)
+    df["Industry Value Score"] = pd.Series(
+        raw_ind_score * ind_multiplier, index=df.index
+    ).round(2)
+    df["Data Completeness %"] = (coverage_ratio * 100.0).round(0)
 
     return df

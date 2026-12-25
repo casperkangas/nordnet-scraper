@@ -153,8 +153,15 @@
             <strong class="methodology-term">⭐ Composite Score</strong>
             Normalized 0–100 score combining winsorized (5th–95th percentile)
             Total Value Score (35%), Industry Value Score (20%), Expected Upside
-            (30%), and inverted Risk Spread (15%), renormalized when optional
-            components are unavailable.
+            (30%), and inverted Risk Spread (15%). Missing analyst upside/risk
+            components are softly imputed at <code>min(observed score, 45)</code>.
+          </div>
+          <div>
+            <strong class="methodology-term">Fundamental Value Score</strong>
+            Weighted percentile rank across P/E (15%, floored at 8), P/S (15%),
+            P/B (12%), PEG (8%), Earnings Yield % (15%), EBIT Margin % (15%),
+            Dividend Yield (5%), and Bayesian Analyst Rating (15%), with a
+            gentle 0.80–1.00× completeness factor.
           </div>
           <div>
             <strong class="methodology-term">Expected Upside</strong>
@@ -164,10 +171,10 @@
             when range bounds are unavailable).
           </div>
           <div>
-            <strong class="methodology-term">Momentum</strong>
-            50/50 blend of the share of positive consecutive period-over-period
-            changes in Current Price and ⭐ Composite Score (renormalized when
-            one component has no changes yet).
+            <strong class="methodology-term">20-Day Momentum</strong>
+            50/50 blend of positive consecutive period-over-period changes in
+            Current Price and ⭐ Composite Score over the last 20 trading
+            transitions (renormalized when one component is unavailable).
           </div>
         </div>
       </footer>
