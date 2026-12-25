@@ -1,11 +1,10 @@
 # .xlsx and root images
 *.xlsx
+!Manual_Analyst_Ratings.xlsx
 *.png
-!web_dashboard/data/*.png
 
 # Logs
 scraper_log.txt
-speed_test_log.txt
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
