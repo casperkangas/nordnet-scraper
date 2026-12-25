@@ -209,6 +209,18 @@
               >
                 <option value="ALL">All Industries</option>
               </select>
+
+              <button
+                id="watchlistFilterBtn"
+                type="button"
+                class="secondary-btn watchlist-filter-btn"
+                aria-pressed="false"
+                title="Show only starred watchlist stocks"
+              >
+                <span class="watchlist-filter-btn__star" aria-hidden="true">★</span>
+                <span>Watchlist</span>
+                <span id="watchlist-count" class="filter-count-pill">0</span>
+              </button>
             </div>
 
             <div class="filter-bar__meta">
@@ -281,7 +293,7 @@
               </button>
             </div>
             <p class="panel-subtitle">
-              Click column headers to sort or any row for historical trend
+              Click column headers to sort, ★ to watch, + to compare, or any row for full tear-sheet
             </p>
           </div>
           <div class="toolbar-actions">
@@ -389,7 +401,21 @@
       </footer>
     </div>
 
-    <!-- Trend Modal -->
+    <!-- Floating Comparison Dock -->
+    <div id="compareDock" class="compare-dock hidden" role="region" aria-label="Stock comparison selection">
+      <div id="compareDockChips" class="compare-dock__chips"></div>
+      <div class="compare-dock__actions">
+        <span id="compareDockHint" class="compare-dock__hint"></span>
+        <button id="openCompareModalBtn" type="button" class="primary-btn" disabled>
+          Compare
+        </button>
+        <button id="clearCompareBtn" type="button" class="secondary-btn secondary-btn--sm">
+          Clear
+        </button>
+      </div>
+    </div>
+
+    <!-- Stock Tear-Sheet Modal -->
     <div
       id="trendModal"
       class="modal-backdrop hidden"
@@ -397,20 +423,41 @@
       aria-modal="true"
       aria-labelledby="trendModalTitle"
     >
-      <div class="modal-dialog">
-        <div class="modal-header">
-          <h3 id="trendModalTitle" class="modal-title">Historical Trend</h3>
-          <button
-            id="closeModalBtn"
-            type="button"
-            class="modal-close"
-            aria-label="Close modal"
-          >
-            &times;
-          </button>
+      <div class="modal-dialog modal-dialog--tearsheet">
+        <div class="modal-header modal-header--tearsheet">
+          <div class="modal-header__left">
+            <h3 id="trendModalTitle" class="modal-title">Stock Tear-Sheet</h3>
+            <div id="trendModalSignals" class="row-signals"></div>
+          </div>
+          <div class="modal-header__actions">
+            <button
+              id="modalWatchBtn"
+              type="button"
+              class="secondary-btn secondary-btn--sm"
+              aria-pressed="false"
+            >
+              ☆ Watch
+            </button>
+            <button
+              id="modalCompareBtn"
+              type="button"
+              class="secondary-btn secondary-btn--sm"
+              aria-pressed="false"
+            >
+              + Compare
+            </button>
+            <button
+              id="closeModalBtn"
+              type="button"
+              class="modal-close"
+              aria-label="Close modal"
+            >
+              &times;
+            </button>
+          </div>
         </div>
         <div class="modal-body">
-          <div id="trendModalStats" class="modal-stats-bar"></div>
+          <div id="trendModalStats" class="modal-stats-bar modal-stats-bar--5"></div>
           <div class="modal-toolbar">
             <div
               id="trendRangeControls"
@@ -453,6 +500,81 @@
               No historical price data available for this timeframe.
             </div>
           </div>
+          <div id="tearSheetBody" class="tearsheet-grid"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Side-by-Side Comparison Modal -->
+    <div
+      id="compareModal"
+      class="modal-backdrop hidden"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="compareModalTitle"
+    >
+      <div class="modal-dialog modal-dialog--compare">
+        <div class="modal-header modal-header--tearsheet">
+          <div class="modal-header__left">
+            <h3 id="compareModalTitle" class="modal-title">Side-by-Side Comparison</h3>
+            <div id="compareModalTickers" class="compare-header-chips"></div>
+          </div>
+          <button
+            id="closeCompareModalBtn"
+            type="button"
+            class="modal-close"
+            aria-label="Close comparison modal"
+          >
+            &times;
+          </button>
+        </div>
+        <div class="modal-body">
+          <div class="modal-toolbar">
+            <div
+              id="compareRangeControls"
+              class="segmented-control"
+              role="group"
+              aria-label="Comparison timeframe"
+            >
+              <button type="button" class="segmented-btn" data-compare-range="1M">1M</button>
+              <button type="button" class="segmented-btn" data-compare-range="3M">3M</button>
+              <button type="button" class="segmented-btn" data-compare-range="6M">6M</button>
+              <button
+                type="button"
+                class="segmented-btn segmented-btn--active"
+                data-compare-range="ALL"
+              >
+                All
+              </button>
+            </div>
+            <div
+              id="compareModeControls"
+              class="segmented-control"
+              role="group"
+              aria-label="Comparison chart metric"
+            >
+              <button
+                type="button"
+                class="segmented-btn segmented-btn--active"
+                data-compare-mode="indexed"
+              >
+                Indexed Price (=100)
+              </button>
+              <button type="button" class="segmented-btn" data-compare-mode="composite">
+                Composite Score
+              </button>
+              <button type="button" class="segmented-btn" data-compare-mode="rank">
+                Daily Rank
+              </button>
+            </div>
+          </div>
+          <div class="modal-chart-frame">
+            <canvas id="compareChartCanvas"></canvas>
+            <div id="compareChartEmpty" class="chart-empty hidden">
+              No overlapping historical data available for the selected stocks.
+            </div>
+          </div>
+          <div id="compareTableContainer" class="compare-table-shell"></div>
         </div>
       </div>
     </div>
