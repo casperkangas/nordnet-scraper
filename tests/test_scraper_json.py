@@ -48,18 +48,26 @@ class _FakeLocator:
         return _FakeLocatorNode(text=self._texts[index])
 
 
+class _FakeResponse:
+    def __init__(self, status=200):
+        self.status = status
+
+
 class _FakePage:
     def __init__(self, responses):
         self._responses = responses
         self._current_url = None
         self.closed = False
+        self.locator_calls = 0
 
     async def goto(self, url, wait_until="domcontentloaded", timeout=30000):
         self._current_url = url
         handler = self._responses[url]
         self._current_payload = await handler()
+        return _FakeResponse(status=self._current_payload.get("status", 200))
 
     def locator(self, selector):
+        self.locator_calls += 1
         if "typography-title2" in selector:
             return _FakeLocator(self._current_payload.get("price_texts", []))
         return _FakeLocator(["ok"])
@@ -304,6 +312,48 @@ class TestScraperJsonLogic(unittest.TestCase):
         self.assertEqual(fake_manager.chromium.browser.context.pages_created, 2)
         self.assertTrue(fake_manager.chromium.browser.closed)
 
+    def test_scrape_http_429_triggers_immediate_retry_without_locator_wait(self):
+        attempts = {"RATE": 0}
+        created_pages = []
+
+        async def rate_limited_then_ok():
+            attempts["RATE"] += 1
+            if attempts["RATE"] == 1:
+                return {"status": 429, "price_texts": [], "aria_labels": []}
+            return {"status": 200, "price_texts": ["12,34"], "aria_labels": ["P/E: 14,0"]}
+
+        targets = [{"ticker": "RATE", "url": "https://example.com/rate", "industry": "Tech"}]
+        responses = {"https://example.com/rate": rate_limited_then_ok}
+
+        class _TrackingContext(_FakeContext):
+            async def new_page(self):
+                page = await super().new_page()
+                created_pages.append(page)
+                return page
+
+        fake_manager = _FakePlaywrightManager(responses)
+        fake_manager.chromium.browser.context = _TrackingContext(responses)
+
+        async def _no_sleep(_seconds):
+            return None
+
+        with patch.object(scraper_json, "async_playwright", return_value=fake_manager), patch.object(
+            scraper_json.asyncio, "sleep", side_effect=_no_sleep
+        ):
+            results = asyncio.run(
+                scraper_json.scrape_all_stocks(
+                    targets,
+                    today_str="2026-12-25",
+                    concurrency=1,
+                    max_retries=2,
+                )
+            )
+
+        self.assertEqual(attempts["RATE"], 2)
+        self.assertEqual(results[0]["Current Price"], 12.34)
+        # First attempt returned 429 and skipped locators; only second attempt called locators twice
+        self.assertEqual(created_pages[0].locator_calls, 2)
+
     def test_save_and_load_master_history_roundtrip(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             master_path = Path(tmpdir) / "Stock_Analysis_Master.jsonl"
@@ -367,20 +417,36 @@ class TestScraperJsonLogic(unittest.TestCase):
 
         outputs = scraper_json.build_dashboard_outputs(pd.DataFrame(rows), "2026-12-24")
         today_df = outputs["today_df"]
-        trend_df = outputs["trend_df"]
-        price_trend_df = outputs["price_trend_df"]
         historical_export = outputs["historical_export"]
 
+        self.assertNotIn("trend_df", outputs)
+        self.assertNotIn("price_trend_df", outputs)
         self.assertEqual(list(today_df["Ticker"]), ["ALPHA", "BETA"])
         self.assertEqual(list(today_df["Current Rank"]), [1, 2])
         self.assertEqual(today_df.loc[today_df["Ticker"] == "ALPHA", "Rank Change"].iloc[0], "-")
         self.assertEqual(today_df.loc[today_df["Ticker"] == "ALPHA", "7-Day Rank Change"].iloc[0], "-")
         self.assertIn("📈 Momentum Score", today_df.columns)
-        self.assertIn("Current Score", trend_df.columns)
-        self.assertIn("2026-12-23 Diff %", trend_df.columns)
-        self.assertIn("Current Price", price_trend_df.columns)
-        self.assertEqual(len(historical_export["ALPHA"]), 4)
-        self.assertEqual(historical_export["ALPHA"][-1]["Rank"], 1.0)
+
+        self.assertEqual(historical_export["dates"], dates)
+        self.assertEqual(sorted(historical_export["tickers"].keys()), ["ALPHA", "BETA"])
+        alpha_series = historical_export["tickers"]["ALPHA"]
+        self.assertEqual(alpha_series["idx"], [0, 1, 2, 3])
+        self.assertEqual(alpha_series["price"], [10.0, 11.0, 12.0, 13.0])
+        self.assertEqual(alpha_series["rank"][-1], 1)
+        self.assertEqual(len(alpha_series["composite"]), 4)
+        self.assertEqual(len(alpha_series["value"]), 4)
+        # Must serialize cleanly as strict JSON with no NaN
+        serialized = json.dumps(historical_export, allow_nan=False)
+        self.assertIn('"ALPHA"', serialized)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            web_dir = Path(tmpdir)
+            scraper_json.export_web_assets(outputs, web_dir)
+            exported_names = sorted(p.name for p in web_dir.iterdir())
+            self.assertEqual(
+                exported_names,
+                ["web_historical_timeseries.json", "web_today_snapshot.json"],
+            )
 
     def test_normalize_series_constant_values_preserves_nans(self):
         series = pd.Series([10.0, np.nan, 10.0])
@@ -456,9 +522,11 @@ class TestScraperJsonLogic(unittest.TestCase):
         outputs = scraper_json.build_dashboard_outputs(df, "2026-12-24")
         self.assertEqual(outputs["today_df"]["Industry"].iloc[0], "Real Estate")
         self.assertNotIn("Real_estate", set(outputs["final_df"]["Industry"]))
-        self.assertEqual(list(outputs["trend_df"]["Ticker"]), ["ACTIVE"])
-        self.assertEqual(list(outputs["price_trend_df"]["Ticker"]), ["ACTIVE"])
-        self.assertEqual(list(outputs["historical_export"].keys()), ["ACTIVE"])
+        self.assertNotIn("trend_df", outputs)
+        self.assertNotIn("price_trend_df", outputs)
+        self.assertEqual(list(outputs["historical_export"]["tickers"].keys()), ["ACTIVE"])
+        self.assertEqual(outputs["historical_export"]["dates"], ["2026-12-23", "2026-12-24"])
+        json.dumps(outputs["historical_export"], allow_nan=False)
 
 
 if __name__ == "__main__":

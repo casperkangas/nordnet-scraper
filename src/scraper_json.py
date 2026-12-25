@@ -8,9 +8,6 @@ import re
 import time
 from zoneinfo import ZoneInfo
 
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from playwright.async_api import async_playwright
@@ -53,8 +50,9 @@ USER_AGENT = (
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 )
 
-DEFAULT_CONCURRENCY = 5
+DEFAULT_CONCURRENCY = 3
 MAX_RETRIES = 2
+REQUEST_DELAY_SECONDS = 0.35
 MIN_SUCCESS_RATIO = 0.80
 MAX_MISSING_PRICE_RATIO = 0.20
 
@@ -178,17 +176,22 @@ async def scrape_stock_on_page(page, target: dict, today_str: str) -> dict:
     ticker = target["ticker"]
     url = target["url"]
 
-    await page.goto(url, wait_until="domcontentloaded", timeout=30000)
+    response = await page.goto(url, wait_until="domcontentloaded", timeout=30000)
+    if response is not None and getattr(response, "status", None) == 429:
+        raise RuntimeError(f"HTTP 429 rate limited for {ticker}")
 
     price_locator = page.locator("span[class*='typography-title2'][class*='font-extrabold']")
+    price_timed_out = False
     try:
         await price_locator.first.wait_for(state="attached", timeout=30000)
     except Exception as exc:
+        price_timed_out = True
         print(f"  -> Notice: Price locator wait timed out for {ticker}. Error: {exc}")
 
+    metric_timeout = 5000 if price_timed_out else 30000
     try:
         await page.locator("button[aria-label*=':']").first.wait_for(
-            state="attached", timeout=30000
+            state="attached", timeout=metric_timeout
         )
     except Exception as exc:
         print(f"  -> Notice: Financial metric locator wait timed out for {ticker}. Error: {exc}")
@@ -282,11 +285,11 @@ async def scrape_all_stocks(
                                         if record.get("Current Price") is not None:
                                             break
                                         if attempt < max_retries:
-                                            await asyncio.sleep(1.0 * (attempt + 1))
+                                            await asyncio.sleep(2.0 * (attempt + 1))
                                     except Exception as exc:
                                         last_error = exc
                                         if attempt < max_retries:
-                                            await asyncio.sleep(1.0 * (attempt + 1))
+                                            await asyncio.sleep(2.0 * (attempt + 1))
 
                                 if best_record is not None:
                                     results[idx] = best_record
@@ -297,6 +300,8 @@ async def scrape_all_stocks(
                                     )
                             finally:
                                 queue.task_done()
+                            if REQUEST_DELAY_SECONDS > 0 and not queue.empty():
+                                await asyncio.sleep(REQUEST_DELAY_SECONDS)
                     finally:
                         await page.close()
 
@@ -395,59 +400,6 @@ def build_dashboard_outputs(final_df: pd.DataFrame, today_str: str) -> dict:
     rankings_by_date = build_rankings_by_date(df)
     previous_ranks = rankings_by_date.get(last_date, {}) if last_date else {}
 
-    print("Generating the historical score matrix...")
-    trend_df = df.pivot(index="Ticker", columns="Date", values="⭐ Composite Score").reset_index()
-    trend_df = trend_df[trend_df["Ticker"].isin(active_tickers)].copy()
-    if today_str in trend_df.columns:
-        trend_df = trend_df.rename(columns={today_str: "Current Score"})
-    else:
-        trend_df["Current Score"] = np.nan
-
-    recent_past_dates = past_dates[-9:]
-    score_cols = ["Ticker", "Current Score"]
-    for run_date in recent_past_dates:
-        if run_date in trend_df.columns:
-            diff_col = f"{run_date} Diff %"
-            trend_df[diff_col] = (
-                ((trend_df["Current Score"] - trend_df[run_date]) / trend_df[run_date].replace(0, np.nan))
-                * 100
-            ).round(2)
-            score_cols.extend([run_date, diff_col])
-
-    trend_df = trend_df[[col for col in score_cols if col in trend_df.columns]]
-    trend_df = trend_df.sort_values(by="Current Score", ascending=False)
-
-    print("Generating the historical price matrix...")
-    price_trend_df = pd.DataFrame()
-    if "Current Price" in df.columns:
-        price_trend_df = df.pivot(index="Ticker", columns="Date", values="Current Price").reset_index()
-        price_trend_df = price_trend_df[price_trend_df["Ticker"].isin(active_tickers)].copy()
-        if today_str in price_trend_df.columns:
-            price_trend_df = price_trend_df.rename(columns={today_str: "Current Price"})
-        else:
-            price_trend_df["Current Price"] = np.nan
-
-        price_cols = ["Ticker", "Current Price"]
-        for run_date in recent_past_dates:
-            if run_date in price_trend_df.columns:
-                diff_col = f"{run_date} Diff %"
-                price_trend_df[diff_col] = (
-                    (
-                        (price_trend_df["Current Price"] - price_trend_df[run_date])
-                        / price_trend_df[run_date].replace(0, np.nan)
-                    )
-                    * 100
-                ).round(2)
-                price_cols.extend([run_date, diff_col])
-
-        price_trend_df = price_trend_df[[col for col in price_cols if col in price_trend_df.columns]]
-        if recent_past_dates and f"{recent_past_dates[-1]} Diff %" in price_trend_df.columns:
-            price_trend_df = price_trend_df.sort_values(
-                by=f"{recent_past_dates[-1]} Diff %", ascending=False
-            )
-        else:
-            price_trend_df = price_trend_df.sort_values(by="Current Price", ascending=False)
-
     print("Calculating momentum counts (period-over-period consecutive changes)...")
     if "Current Price" in df.columns:
         price_pivot = df.pivot_table(
@@ -511,118 +463,90 @@ def build_dashboard_outputs(final_df: pd.DataFrame, today_str: str) -> dict:
     )
     today_df = today_df.drop(columns=["Previous Rank 7d"], errors="ignore")
 
-    historical_export: dict[str, list[dict]] = {}
+    def _clean_opt_float(value, decimals: int) -> float | None:
+        if pd.isna(value):
+            return None
+        num = float(value)
+        if not math.isfinite(num):
+            return None
+        return round(num, decimals)
+
+    def _clean_opt_int(value) -> int | None:
+        if pd.isna(value):
+            return None
+        num = float(value)
+        if not math.isfinite(num):
+            return None
+        return int(num)
+
     ranked_history_df = df.copy()
     ranked_history_df["Rank"] = assign_daily_ranks(ranked_history_df)
 
-    desired_cols = ["Date", "Current Price", "Total Value Score", "⭐ Composite Score", "Rank"]
+    export_source = ranked_history_df[ranked_history_df["Ticker"].isin(active_tickers)].copy()
+    if "Current Price" in export_source.columns:
+        export_source = export_source.dropna(subset=["Current Price"])
+
+    sorted_dates = sorted(str(d) for d in export_source["Date"].dropna().unique())
+    date_to_idx = {run_date: idx for idx, run_date in enumerate(sorted_dates)}
+
+    tickers_payload: dict[str, dict] = {}
     for ticker in sorted(active_tickers):
-        ticker_history = ranked_history_df[ranked_history_df["Ticker"] == ticker].sort_values(
-            by="Date"
-        )
-        existing_cols = [col for col in desired_cols if col in ticker_history.columns]
-        if "Current Price" in existing_cols:
-            chart_data = ticker_history[existing_cols].dropna(subset=["Current Price"]).copy()
-        else:
-            chart_data = ticker_history[existing_cols].copy()
-        historical_export[ticker] = chart_data.to_dict(orient="records")
+        ticker_history = export_source[export_source["Ticker"] == ticker].sort_values(by="Date")
+        tickers_payload[ticker] = {
+            "idx": [date_to_idx[d] for d in ticker_history["Date"]],
+            "price": (
+                [_clean_opt_float(v, 4) for v in ticker_history["Current Price"]]
+                if "Current Price" in ticker_history.columns
+                else [None] * len(ticker_history)
+            ),
+            "composite": (
+                [_clean_opt_float(v, 1) for v in ticker_history["⭐ Composite Score"]]
+                if "⭐ Composite Score" in ticker_history.columns
+                else [None] * len(ticker_history)
+            ),
+            "value": (
+                [_clean_opt_float(v, 2) for v in ticker_history["Total Value Score"]]
+                if "Total Value Score" in ticker_history.columns
+                else [None] * len(ticker_history)
+            ),
+            "rank": [_clean_opt_int(v) for v in ticker_history["Rank"]],
+        }
+
+    historical_export = {
+        "dates": sorted_dates,
+        "tickers": tickers_payload,
+    }
 
     return {
         "final_df": df,
         "today_df": today_df,
-        "trend_df": trend_df,
-        "price_trend_df": price_trend_df,
         "historical_export": historical_export,
     }
 
 
-def generate_risk_reward_plot(
-    today_df: pd.DataFrame,
-    today_str: str,
-    output_path: Path,
-) -> None:
-    """Generate the Risk vs. Reward scatter plot image if sufficient data exists."""
-    print("Generating Risk vs. Reward visualization...")
-    if (
-        today_df.empty
-        or "Risk Spread" not in today_df.columns
-        or "Expected Upside" not in today_df.columns
-    ):
-        print("Notice: Skipping Risk vs. Reward plot due to missing columns or empty data.")
-        return
-
-    plot_df = today_df.dropna(subset=["Risk Spread", "Expected Upside"]).copy()
-    if plot_df.empty:
-        print("Notice: Skipping Risk vs. Reward plot (no stocks with Risk Spread & Expected Upside).")
-        return
-
-    q1 = plot_df["Expected Upside"].quantile(0.25)
-    q3 = plot_df["Expected Upside"].quantile(0.75)
-    iqr = q3 - q1
-    upper_bound = q3 + 2.0 * iqr
-    plot_df = plot_df[plot_df["Expected Upside"] <= upper_bound]
-    if plot_df.empty:
-        print("Notice: Skipping Risk vs. Reward plot (all points filtered as outliers).")
-        return
-
-    x = plot_df["Risk Spread"]
-    y = plot_df["Expected Upside"]
-    tickers = plot_df["Ticker"]
-
-    plt.figure(figsize=(10, 6))
-    plt.scatter(x, y, color="#2196F3", alpha=0.7, edgecolors="black", s=50)
-
-    for i, ticker in enumerate(tickers):
-        plt.annotate(
-            ticker,
-            (x.iloc[i], y.iloc[i]),
-            xytext=(5, 5),
-            textcoords="offset points",
-            fontsize=8,
-        )
-
-    plt.title(f"Risk vs. Reward Matrix ({today_str})", fontsize=14, fontweight="bold")
-    plt.xlabel("Risk Spread (Best Case minus Worst Case)", fontsize=12)
-    plt.ylabel("Expected Upside %", fontsize=12)
-    plt.grid(True, linestyle="--", alpha=0.5)
-    plt.axhline(0, color="red", linestyle="-", linewidth=1.5, alpha=0.8)
-
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    plt.savefig(output_path, bbox_inches="tight", dpi=150)
-    plt.close()
-    print(f"Saved visualization as {output_path}")
-
-
 def export_web_assets(outputs: dict, web_data_dir: Path = WEB_DATA_DIR) -> None:
     """Write static JSON dashboard datasets into web_dashboard/data."""
-    print("Saving database and exporting web-ready JSON panels...")
+    print("Exporting compact web-ready JSON panels...")
     web_data_dir.mkdir(parents=True, exist_ok=True)
 
     outputs["today_df"].to_json(
         web_data_dir / "web_today_snapshot.json",
         orient="records",
         force_ascii=False,
-        indent=4,
-    )
-    outputs["trend_df"].to_json(
-        web_data_dir / "web_score_trend.json",
-        orient="records",
-        force_ascii=False,
-        indent=4,
-    )
-    outputs["price_trend_df"].to_json(
-        web_data_dir / "web_price_trend.json",
-        orient="records",
-        force_ascii=False,
-        indent=4,
     )
 
     with (web_data_dir / "web_historical_timeseries.json").open(
         "w", encoding="utf-8"
     ) as handle:
-        json.dump(outputs["historical_export"], handle, ensure_ascii=False, indent=4)
+        json.dump(
+            outputs["historical_export"],
+            handle,
+            ensure_ascii=False,
+            separators=(",", ":"),
+            allow_nan=False,
+        )
 
-    print("Success! JSON panels and interactive Time-Series Library securely routed.")
+    print("Success! Compact snapshot and Time-Series Library securely routed.")
 
 
 def append_run_log(
@@ -659,11 +583,6 @@ def run_pipeline(
             )
         today_str = target_date or str(final_df["Date"].max())
         outputs = build_dashboard_outputs(final_df, today_str)
-        generate_risk_reward_plot(
-            outputs["today_df"],
-            today_str,
-            WEB_DATA_DIR / "Risk_Reward_Latest.png",
-        )
         export_web_assets(outputs, WEB_DATA_DIR)
     else:
         print("⏱️ Starting the scraping engine...")
@@ -687,11 +606,6 @@ def run_pipeline(
 
         outputs = build_dashboard_outputs(combined_df, today_str)
         save_master_history(outputs["final_df"], MASTER_JSONL_PATH)
-        generate_risk_reward_plot(
-            outputs["today_df"],
-            today_str,
-            WEB_DATA_DIR / "Risk_Reward_Latest.png",
-        )
         export_web_assets(outputs, WEB_DATA_DIR)
         append_run_log(len(outputs["today_df"]), time.time() - start_time, LOG_PATH)
 

@@ -4,22 +4,19 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Nordnet Quantitative Dashboard</title>
-    <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <link rel="stylesheet" href="./styles.css" />
   </head>
-  <body class="p-2 sm:p-4 md:p-6 lg:p-8 font-sans">
-    <div class="dashboard-shell space-y-6">
-      <header
-        class="app-header border-b pb-4 flex flex-col sm:flex-row justify-between items-start sm:items-end gap-3"
-      >
+  <body>
+    <div class="dashboard-shell">
+      <header class="app-header">
         <div>
           <h1 class="page-title">Financial Analytics Terminal</h1>
           <p class="page-subtitle">
-            Automated Stock Screener & Quantitative Ranking
+            Automated Stock Screener &amp; Quantitative Ranking
           </p>
         </div>
-        <div class="flex items-center gap-2">
+        <div class="header-actions">
           <div class="status-badge">
             Data Updated:
             <span id="last-updated-date">-</span>
@@ -39,7 +36,7 @@
 
       <section aria-label="Market Overview">
         <h2 class="section-title">Market Overview (Current Filter)</h2>
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        <div class="kpi-grid">
           <div class="surface-card kpi-card">
             <span class="kpi-label">Total Assets</span>
             <span id="kpi-total" class="kpi-value">-</span>
@@ -48,7 +45,7 @@
             <span class="kpi-label">Top Sector</span>
             <span
               id="kpi-sector"
-              class="kpi-value truncate"
+              class="kpi-value kpi-value--truncate"
               title="Sector with highest avg score"
             >
               -
@@ -66,18 +63,32 @@
       </section>
 
       <section aria-label="Filters and Search">
-        <h2 class="section-title">Search & Filters</h2>
-        <div class="surface-card control-panel sm:flex-row">
-          <input
-            type="text"
-            id="searchInput"
-            placeholder="Search Ticker..."
-            class="control-input w-full sm:w-64"
-          />
+        <h2 class="section-title">Search &amp; Filters</h2>
+        <div class="surface-card control-panel">
+          <div class="control-inputs">
+            <input
+              type="text"
+              id="searchInput"
+              placeholder="Search Ticker..."
+              class="control-input"
+              aria-label="Search Ticker"
+            />
 
-          <select id="industryFilter" class="control-input w-full sm:w-64">
-            <option value="ALL">All Industries</option>
-          </select>
+            <select
+              id="industryFilter"
+              class="control-input"
+              aria-label="Filter by Industry"
+            >
+              <option value="ALL">All Industries</option>
+            </select>
+          </div>
+
+          <div class="control-actions">
+            <span id="filter-count" class="filter-meta">-</span>
+            <button id="resetFiltersBtn" type="button" class="secondary-btn">
+              Reset Filters
+            </button>
+          </div>
         </div>
       </section>
 
@@ -87,20 +98,22 @@
           <div class="chart-frame">
             <canvas id="topStocksChart"></canvas>
           </div>
+          <p class="chart-hint">Click any bar to inspect its historical trend.</p>
         </div>
       </section>
 
       <section aria-label="Stock Data Matrix">
-        <div
-          class="mb-2 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between"
-        >
-          <h2 class="section-title">Screener Matrix</h2>
-        </div>
+        <h2 class="section-title">Screener Matrix</h2>
 
         <div class="matrix-stack">
           <div class="surface-card kpi-card">
-            <span class="panel-label">Toggle Visible Columns:</span>
-            <div id="column-toggles" class="flex flex-wrap gap-2"></div>
+            <div class="panel-header-row">
+              <span class="panel-label">Toggle Visible Columns:</span>
+              <button id="resetColumnsBtn" type="button" class="secondary-btn">
+                Reset Columns
+              </button>
+            </div>
+            <div id="column-toggles" class="chip-group"></div>
           </div>
 
           <div class="surface-card kpi-card">
@@ -114,15 +127,27 @@
         </div>
       </section>
 
-      <section aria-label="Risk vs Reward Matrix" class="mt-8">
-        <h2 class="section-title">Risk vs. Reward Landscape</h2>
-        <div class="surface-card kpi-card flex justify-center">
-          <img src="data/Risk_Reward_Latest.png" alt="Risk vs Reward Scatter Plot" class="max-w-full h-auto rounded-lg shadow-sm" onerror="this.style.display='none';">
+      <section aria-label="Risk vs Reward Matrix">
+        <div class="section-header-row">
+          <h2 class="section-title">Risk vs. Reward Landscape</h2>
+          <div class="section-controls">
+            <span id="outlier-note" class="filter-meta"></span>
+            <label class="checkbox-toggle">
+              <input id="toggleOutliers" type="checkbox" />
+              <span>Include outliers</span>
+            </label>
+          </div>
+        </div>
+        <div class="surface-card kpi-card">
+          <div class="chart-frame chart-frame--tall">
+            <canvas id="riskRewardChart"></canvas>
+          </div>
+          <p class="chart-hint">Click any point to open its historical trend.</p>
         </div>
       </section>
 
-      <footer class="app-footer mt-8 border-t pt-8 pb-12">
-        <h3 class="footer-title">Methodology & Terminology</h3>
+      <footer class="app-footer">
+        <h3 class="footer-title">Methodology &amp; Terminology</h3>
         <div class="methodology-grid">
           <div>
             <strong class="methodology-term">⭐ Composite Score</strong>
@@ -168,8 +193,45 @@
             &times;
           </button>
         </div>
-        <div class="p-4 flex-1 overflow-auto">
-          <div class="w-full h-64 sm:h-80 relative">
+        <div class="modal-body">
+          <div id="trendModalStats" class="modal-stats-bar"></div>
+          <div class="modal-toolbar">
+            <div
+              id="trendRangeControls"
+              class="segmented-control"
+              role="group"
+              aria-label="Timeframe"
+            >
+              <button type="button" class="segmented-btn" data-range="1M">1M</button>
+              <button type="button" class="segmented-btn" data-range="3M">3M</button>
+              <button type="button" class="segmented-btn" data-range="6M">6M</button>
+              <button
+                type="button"
+                class="segmented-btn segmented-btn--active"
+                data-range="ALL"
+              >
+                All
+              </button>
+            </div>
+            <div
+              id="trendModeControls"
+              class="segmented-control"
+              role="group"
+              aria-label="Chart metrics"
+            >
+              <button
+                type="button"
+                class="segmented-btn segmented-btn--active"
+                data-mode="score"
+              >
+                Score &amp; Price
+              </button>
+              <button type="button" class="segmented-btn" data-mode="rank">
+                Rank &amp; Price
+              </button>
+            </div>
+          </div>
+          <div class="modal-chart-frame">
             <canvas id="trendChartCanvas"></canvas>
           </div>
         </div>
