@@ -1,4 +1,5 @@
 let masterData = [];
+let currentFilteredData = [];
 let historicalData = { dates: [], tickers: {} };
 let currentSortKey = "⭐ Composite Score";
 let isAscending = false;
@@ -8,6 +9,8 @@ let trendChartInstance = null;
 let activeModalTicker = null;
 let activeTrendRange = "ALL";
 let activeTrendMode = "score";
+let lastModalTrigger = null;
+let activeTooltipTrigger = null;
 
 const THEME_STORAGE_KEY = "nordnet-theme";
 const COLUMNS_STORAGE_KEY = "nordnet-visible-columns";
@@ -16,6 +19,7 @@ const SORT_KEY_MAP = {
   "7-Day Rank Change": "7-Day Rank Change Value",
 };
 const ASCENDING_DEFAULT_KEYS = new Set(["Current Rank", "Ticker", "Industry"]);
+
 const NUMERIC_COLUMNS = new Set([
   "Current Rank",
   "Current Price",
@@ -59,6 +63,206 @@ const INDUSTRY_COLORS = {
   Tech: "#f97316",
 };
 const FALLBACK_COLORS = ["#6366f1", "#14b8a6", "#eab308", "#ef4444"];
+
+const METRIC_META = {
+  // Dashboard UI Panels & KPIs
+  kpi_total: {
+    label: "Total Assets",
+    desc: "Count of tracked Nasdaq Helsinki stocks matching your current search and sector filters.",
+    uiOnly: true,
+  },
+  kpi_sector: {
+    label: "Top Sector",
+    desc: "Industry with the highest average Composite Score among filtered sectors with at least 2 stocks.",
+    uiOnly: true,
+  },
+  kpi_score: {
+    label: "Average Composite Score",
+    desc: "Mean Composite Score (0–100) across the currently filtered stocks.",
+    uiOnly: true,
+  },
+  kpi_upside: {
+    label: "Median Expected Upside",
+    desc: "Median analyst PERT expected upside across covered stocks in the current filter. Median avoids skew from extreme penny-stock targets.",
+    uiOnly: true,
+  },
+  chart_top: {
+    label: "Top Opportunities",
+    desc: "Top 10 stocks in the current filter by Composite Score. Left axis plots 0–100 scores and Analyst Rating (scaled ×20); right axis plots Expected Upside %.",
+    uiOnly: true,
+  },
+  chart_risk_reward: {
+    label: "Risk vs. Reward Landscape",
+    desc: "Compares analyst scenario spread (X) against PERT expected upside (Y). Ideal candidates cluster toward the upper-left (high upside, tight analyst consensus). Extreme 2× IQR outliers on either axis can be toggled.",
+    uiOnly: true,
+  },
+  table_screener: {
+    label: "Screener Matrix",
+    desc: "Full quantitative screener with sticky Rank & Ticker columns. Click any column header to sort, or click any stock row to inspect its multi-month history.",
+    uiOnly: true,
+  },
+
+  // Screener Columns & Underlying Metrics
+  "Current Rank": {
+    label: "#",
+    desc: "Overall daily quantitative rank sorted by Composite Score, then Value Score, then Ticker.",
+  },
+  "Rank Change": {
+    label: "1D Δ",
+    desc: "Rank change versus the previous scraped date.",
+  },
+  "7-Day Rank Change": {
+    label: "7D Δ",
+    desc: "Rank change versus the closest scrape at least 7 calendar days ago.",
+  },
+  Ticker: {
+    label: "Ticker",
+    desc: "Nasdaq Helsinki stock ticker symbol. Click to open full historical trend.",
+  },
+  Industry: {
+    label: "Sector",
+    desc: "Sector classification used for peer-relative Industry Value scoring.",
+  },
+  "Current Price": {
+    label: "Price",
+    desc: "Latest scraped share price in EUR from Nordnet.",
+  },
+  "⭐ Composite Score": {
+    label: "Composite",
+    desc: "Master 0–100 ranking blending Total Value (35%), Sector Value (20%), Expected Upside (30%), and inverted Risk Spread (15%).",
+    formula: "Winsorized 5–95th pct; missing upside/risk at min(obs, 45)",
+  },
+  "Total Value Score": {
+    label: "Value Score",
+    desc: "Market-wide fundamental percentile score across valuation, profitability, dividend yield, and analyst sentiment.",
+    formula: "Raw percentile × (0.80 + 0.20 × completeness)",
+  },
+  "Industry Value Score": {
+    label: "Sector Value",
+    desc: "Peer-relative fundamental percentile score computed strictly within each stock's sector (requires ≥2 sector peers per metric).",
+  },
+  "Expected Upside": {
+    label: "Exp. Upside",
+    desc: "PERT probability-weighted analyst target return percentage.",
+    formula: "(Worst + 4 × Probable + Best) / 6 (fallback: Probable)",
+  },
+  "Risk Spread": {
+    label: "Risk Spread",
+    desc: "Difference between Best Case and Worst Case analyst target returns (percentage points). Lower spread signals tighter analyst agreement.",
+    formula: "|Best Case − Worst Case|",
+  },
+  "📈 Momentum Score": {
+    label: "Momentum (20d)",
+    desc: "Share of positive consecutive period-over-period transitions in Price (50%) and Composite Score (50%) over the last 20 trading transitions.",
+  },
+  "Adjusted Analyst Rating": {
+    label: "Analyst Rating",
+    desc: "Bayesian-adjusted 1–5 consensus rating pulling small-sample ratings toward the market average across covered stocks.",
+    formula: "(C × m + v × R) / (C + v)",
+  },
+  "Total Analysts": {
+    label: "Analysts",
+    desc: "Total number of Buy, Hold, and Sell analyst ratings tracked.",
+  },
+  Osinkotuotto: {
+    label: "Div. Yield",
+    desc: "Trailing/indicated dividend yield percentage reported on Nordnet.",
+  },
+  "Osinko/osake": {
+    label: "Div / Share",
+    desc: "Annual dividend per share in EUR.",
+  },
+  Liikevaihto: {
+    label: "Revenue",
+    desc: "Annual company revenue (Liikevaihto) formatted in compact EUR.",
+  },
+  EBIT: {
+    label: "EBIT",
+    desc: "Operating profit (Earnings Before Interest and Taxes) in compact EUR.",
+  },
+  "EBIT Margin %": {
+    label: "EBIT Margin",
+    desc: "Operating profit margin measuring scale-independent profitability.",
+    formula: "(EBIT / Revenue) × 100",
+  },
+  EPS: {
+    label: "EPS",
+    desc: "Earnings per share in EUR.",
+  },
+  "Earnings Yield %": {
+    label: "Earnings Yield",
+    desc: "Earnings per share relative to share price, removing share-price scale bias.",
+    formula: "(EPS / Current Price) × 100",
+  },
+  "P/E": {
+    label: "P/E",
+    desc: "Price-to-Earnings ratio (floored at 8.0 in scoring to avoid deep value traps; negative values excluded).",
+  },
+  "P/S": {
+    label: "P/S",
+    desc: "Price-to-Sales ratio (lower is cheaper).",
+  },
+  "P/B": {
+    label: "P/B",
+    desc: "Price-to-Book ratio (lower is cheaper).",
+  },
+  PEG: {
+    label: "PEG",
+    desc: "Price/Earnings-to-Growth ratio (8% weight; sparse across OMXH small caps).",
+  },
+  Buy: {
+    label: "Buy",
+    desc: "Number of analyst Buy ratings.",
+  },
+  Hold: {
+    label: "Hold",
+    desc: "Number of analyst Hold ratings.",
+  },
+  Sell: {
+    label: "Sell",
+    desc: "Number of analyst Sell ratings.",
+  },
+  "Worst Case": {
+    label: "Worst Case",
+    desc: "Lowest analyst target return percentage.",
+  },
+  "Probable Case": {
+    label: "Probable Case",
+    desc: "Consensus/median analyst target return percentage.",
+  },
+  "Best Case": {
+    label: "Best Case",
+    desc: "Highest analyst target return percentage.",
+  },
+  "Price ↑": {
+    label: "Price ↑ (20d)",
+    desc: "Count of upward price transitions in the last 20 trading periods.",
+  },
+  "Price ↓": {
+    label: "Price ↓ (20d)",
+    desc: "Count of downward price transitions in the last 20 trading periods.",
+  },
+  "Score ↑": {
+    label: "Score ↑ (20d)",
+    desc: "Count of upward Composite Score transitions in the last 20 trading periods.",
+  },
+  "Score ↓": {
+    label: "Score ↓ (20d)",
+    desc: "Count of downward Composite Score transitions in the last 20 trading periods.",
+  },
+  "Data Completeness %": {
+    label: "Data Coverage",
+    desc: "Share of Value Score weight populated by non-missing metrics (drives gentle 0.80–1.00× completeness factor).",
+  },
+  "Omistajia Nordnetissä*": {
+    label: "Nordnet Owners",
+    desc: "Number of Nordnet shareholders holding the stock.",
+  },
+};
+
+function getMetricLabel(key) {
+  return METRIC_META[key]?.label || key;
+}
 
 // --- DYNAMIC COLUMN STATE ---
 let allColumns = [];
@@ -108,7 +312,7 @@ function getInitialTheme() {
       return saved;
     }
   } catch {
-    // Ignore storage errors in restricted browsing contexts
+    // Ignore storage errors
   }
   return window.matchMedia("(prefers-color-scheme: dark)").matches
     ? "dark"
@@ -137,11 +341,12 @@ if (themeToggle) {
     try {
       localStorage.setItem(THEME_STORAGE_KEY, nextTheme);
     } catch {
-      // Ignore storage errors in restricted browsing contexts
+      // Ignore storage errors
     }
 
     if (masterData.length) {
-      applyFilters();
+      updateChart(currentFilteredData);
+      updateRiskRewardChart(currentFilteredData);
     }
     if (activeModalTicker) {
       openTrendModal(activeModalTicker);
@@ -153,6 +358,18 @@ function getThemeColor(name) {
   return getComputedStyle(document.documentElement)
     .getPropertyValue(name)
     .trim();
+}
+
+function getTooltipConfig() {
+  return {
+    backgroundColor: getThemeColor("--tooltip-bg") || "#0f172a",
+    titleColor: getThemeColor("--tooltip-text") || "#f8fafc",
+    bodyColor: getThemeColor("--tooltip-muted") || "#cbd5e1",
+    borderColor: getThemeColor("--tooltip-border") || "#334155",
+    borderWidth: 1,
+    cornerRadius: 6,
+    padding: 10,
+  };
 }
 
 function escapeHtml(value) {
@@ -182,8 +399,19 @@ function formatPrice(val) {
   return `€${val.toFixed(4)}`;
 }
 
-function formatPercent(val, decimals = 1) {
-  return `${val.toFixed(decimals)}%`;
+function formatPercent(val, decimals = 1, signed = false) {
+  const prefix = signed && val > 0 ? "+" : "";
+  return `${prefix}${val.toFixed(decimals)}%`;
+}
+
+function computeMedian(values) {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  if (sorted.length % 2 === 0) {
+    return (sorted[mid - 1] + sorted[mid]) / 2;
+  }
+  return sorted[mid];
 }
 
 function formatCellValue(header, value) {
@@ -200,6 +428,9 @@ function formatCellValue(header, value) {
   if (header === "Data Completeness %") {
     return formatPercent(value, 0);
   }
+  if (header === "Expected Upside") {
+    return formatPercent(value, 1, true);
+  }
   if (
     header === "Osinkotuotto" ||
     header === "EBIT Margin %" ||
@@ -207,7 +438,6 @@ function formatCellValue(header, value) {
     header === "Worst Case" ||
     header === "Probable Case" ||
     header === "Best Case" ||
-    header === "Expected Upside" ||
     header === "Risk Spread"
   ) {
     return formatPercent(value, 1);
@@ -244,28 +474,144 @@ function formatCellValue(header, value) {
   return Number.isInteger(value) ? String(value) : value.toFixed(2);
 }
 
+// --- FLOATING TOOLTIP PORTAL ---
+const floatingTooltip = document.getElementById("floatingTooltip");
+
+function showTooltipFor(trigger) {
+  if (!floatingTooltip || !trigger) return;
+  const key = trigger.dataset.tooltipKey;
+  const meta = METRIC_META[key];
+  if (!meta) return;
+
+  activeTooltipTrigger = trigger;
+  const formulaHtml = meta.formula
+    ? `<div class="floating-tooltip__formula">${escapeHtml(meta.formula)}</div>`
+    : "";
+  floatingTooltip.innerHTML = `
+    <div class="floating-tooltip__title">${escapeHtml(meta.label)}</div>
+    <div class="floating-tooltip__desc">${escapeHtml(meta.desc)}</div>
+    ${formulaHtml}
+  `;
+  floatingTooltip.classList.remove("hidden");
+
+  const rect = trigger.getBoundingClientRect();
+  const tipRect = floatingTooltip.getBoundingClientRect();
+  const margin = 8;
+
+  let top = rect.bottom + margin;
+  if (top + tipRect.height > window.innerHeight - margin) {
+    top = Math.max(margin, rect.top - tipRect.height - margin);
+  }
+  let left = rect.left + rect.width / 2 - tipRect.width / 2;
+  left = Math.max(
+    margin,
+    Math.min(left, window.innerWidth - tipRect.width - margin),
+  );
+
+  floatingTooltip.style.top = `${top}px`;
+  floatingTooltip.style.left = `${left}px`;
+}
+
+function hideTooltip() {
+  if (!floatingTooltip) return;
+  floatingTooltip.classList.add("hidden");
+  activeTooltipTrigger = null;
+}
+
+document.addEventListener("mouseover", (e) => {
+  const btn = e.target.closest(".info-btn[data-tooltip-key]");
+  if (btn) showTooltipFor(btn);
+});
+
+document.addEventListener("mouseout", (e) => {
+  const btn = e.target.closest(".info-btn[data-tooltip-key]");
+  if (btn && btn === activeTooltipTrigger) {
+    hideTooltip();
+  }
+});
+
+document.addEventListener("focusin", (e) => {
+  const btn = e.target.closest(".info-btn[data-tooltip-key]");
+  if (btn) showTooltipFor(btn);
+});
+
+document.addEventListener("focusout", (e) => {
+  const btn = e.target.closest(".info-btn[data-tooltip-key]");
+  if (btn && btn === activeTooltipTrigger) {
+    hideTooltip();
+  }
+});
+
+document.addEventListener("click", (e) => {
+  const btn = e.target.closest(".info-btn[data-tooltip-key]");
+  if (btn) {
+    e.stopPropagation();
+    if (activeTooltipTrigger === btn && !floatingTooltip.classList.contains("hidden")) {
+      hideTooltip();
+    } else {
+      showTooltipFor(btn);
+    }
+    return;
+  }
+  if (activeTooltipTrigger) {
+    hideTooltip();
+  }
+});
+
+window.addEventListener("scroll", hideTooltip, true);
+window.addEventListener("resize", hideTooltip);
+
+// --- UNIFIED MODAL LIFECYCLE ---
+function lockBodyScroll() {
+  document.body.style.overflow = "hidden";
+}
+
+function syncBodyScroll() {
+  const trendOpen = !document
+    .getElementById("trendModal")
+    .classList.contains("hidden");
+  const glossaryOpen = !document
+    .getElementById("methodologyModal")
+    .classList.contains("hidden");
+  if (!trendOpen && !glossaryOpen) {
+    document.body.style.overflow = "";
+  }
+}
+
+function restoreFocus(el) {
+  if (el && document.contains(el) && typeof el.focus === "function") {
+    el.focus();
+  }
+}
+
 // --- COLUMN PERSISTENCE ---
 function getDefaultVisibleColumns() {
   return allColumns.filter((col) => !defaultHidden.includes(col));
 }
 
 function loadVisibleColumns() {
+  let restored = null;
   try {
     const raw = localStorage.getItem(COLUMNS_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
         const savedSet = new Set(parsed);
-        const restored = allColumns.filter((col) => savedSet.has(col));
-        if (restored.length > 0) {
-          return restored;
+        const filtered = allColumns.filter((col) => savedSet.has(col));
+        if (filtered.length > 0) {
+          restored = filtered;
         }
       }
     }
   } catch {
     // Ignore storage errors
   }
-  return getDefaultVisibleColumns();
+  const cols = restored || getDefaultVisibleColumns();
+  if (allColumns.includes("Ticker") && !cols.includes("Ticker")) {
+    cols.unshift("Ticker");
+    cols.sort((a, b) => allColumns.indexOf(a) - allColumns.indexOf(b));
+  }
+  return cols;
 }
 
 function saveVisibleColumns() {
@@ -274,6 +620,15 @@ function saveVisibleColumns() {
   } catch {
     // Ignore storage errors
   }
+}
+
+function updateColumnsButtonLabel() {
+  const btn = document.getElementById("toggleColumnsDrawerBtn");
+  const drawer = document.getElementById("columnsDrawer");
+  if (!btn || !drawer) return;
+  const isOpen = !drawer.classList.contains("hidden");
+  btn.setAttribute("aria-expanded", String(isOpen));
+  btn.textContent = `Columns (${visibleColumns.length}/${allColumns.length}) ${isOpen ? "▴" : "▾"}`;
 }
 
 // --- TREND MODAL LOGIC ---
@@ -381,12 +736,20 @@ function updateModalStats(ticker, rangedSeries) {
   `;
 }
 
-function openTrendModal(ticker) {
+function openTrendModal(ticker, triggerEl = null) {
   const modal = document.getElementById("trendModal");
   const modalTitle = document.getElementById("trendModalTitle");
+  const wasClosed = modal.classList.contains("hidden");
+  if (wasClosed) {
+    lastModalTrigger = triggerEl || document.activeElement;
+    lockBodyScroll();
+  }
   activeModalTicker = ticker;
   modal.classList.remove("hidden");
-  modalTitle.textContent = `${ticker} — Historical Trend`;
+
+  const stock = masterData.find((item) => item.Ticker === ticker);
+  const sectorSuffix = stock?.Industry ? ` · ${stock.Industry}` : "";
+  modalTitle.textContent = `${ticker}${sectorSuffix} — Historical Trend`;
 
   const fullSeries = getTickerSeries(ticker);
   const rangedSeries = filterSeriesByRange(fullSeries, activeTrendRange);
@@ -394,12 +757,64 @@ function openTrendModal(ticker) {
   updateModalControlsUI();
   updateModalStats(ticker, rangedSeries);
   renderTrendChart(rangedSeries);
+
+  if (wasClosed) {
+    document.getElementById("closeModalBtn")?.focus();
+  }
 }
 
 function closeTrendModal() {
   const modal = document.getElementById("trendModal");
+  if (modal.classList.contains("hidden")) return;
   modal.classList.add("hidden");
   activeModalTicker = null;
+  syncBodyScroll();
+  const trigger = lastModalTrigger;
+  lastModalTrigger = null;
+  restoreFocus(trigger);
+}
+
+// --- METHODOLOGY GLOSSARY MODAL ---
+function buildMethodologyGlossary() {
+  const container = document.getElementById("methodologyGlossaryBody");
+  if (!container) return;
+
+  const metricEntries = Object.entries(METRIC_META).filter(
+    ([, meta]) => !meta.uiOnly,
+  );
+  container.innerHTML = metricEntries
+    .map(([, meta]) => {
+      const formulaHtml = meta.formula
+        ? `<div class="glossary-item__formula">${escapeHtml(meta.formula)}</div>`
+        : "";
+      return `
+        <div class="glossary-item">
+          <div class="glossary-item__name">${escapeHtml(meta.label)}</div>
+          <div class="glossary-item__desc">${escapeHtml(meta.desc)}</div>
+          ${formulaHtml}
+        </div>
+      `;
+    })
+    .join("");
+}
+
+function openMethodologyModal(triggerEl = null) {
+  const modal = document.getElementById("methodologyModal");
+  if (!modal) return;
+  lastModalTrigger = triggerEl || document.activeElement;
+  lockBodyScroll();
+  modal.classList.remove("hidden");
+  document.getElementById("closeMethodologyBtn")?.focus();
+}
+
+function closeMethodologyModal() {
+  const modal = document.getElementById("methodologyModal");
+  if (!modal || modal.classList.contains("hidden")) return;
+  modal.classList.add("hidden");
+  syncBodyScroll();
+  const trigger = lastModalTrigger;
+  lastModalTrigger = null;
+  restoreFocus(trigger);
 }
 
 document
@@ -412,10 +827,36 @@ document.getElementById("trendModal").addEventListener("click", (e) => {
   }
 });
 
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && activeModalTicker) {
-    closeTrendModal();
+document
+  .getElementById("openMethodologyBtn")
+  .addEventListener("click", (e) => openMethodologyModal(e.currentTarget));
+
+document
+  .getElementById("footerMethodologyBtn")
+  .addEventListener("click", (e) => openMethodologyModal(e.currentTarget));
+
+document
+  .getElementById("closeMethodologyBtn")
+  .addEventListener("click", closeMethodologyModal);
+
+document.getElementById("methodologyModal").addEventListener("click", (e) => {
+  if (e.target.id === "methodologyModal") {
+    closeMethodologyModal();
   }
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  if (activeModalTicker) {
+    closeTrendModal();
+    return;
+  }
+  const methodologyModal = document.getElementById("methodologyModal");
+  if (methodologyModal && !methodologyModal.classList.contains("hidden")) {
+    closeMethodologyModal();
+    return;
+  }
+  hideTooltip();
 });
 
 document
@@ -441,17 +882,35 @@ document
   });
 
 function renderTrendChart(series) {
-  const ctx = document.getElementById("trendChartCanvas").getContext("2d");
+  const canvas = document.getElementById("trendChartCanvas");
+  const emptyEl = document.getElementById("trendChartEmpty");
+  const ctx = canvas.getContext("2d");
+
+  if (trendChartInstance) {
+    trendChartInstance.destroy();
+    trendChartInstance = null;
+  }
+
+  if (!series || series.length === 0) {
+    canvas.classList.add("hidden");
+    emptyEl.classList.remove("hidden");
+    return;
+  }
+
+  canvas.classList.remove("hidden");
+  emptyEl.classList.add("hidden");
+
   const textColor = getThemeColor("--chart-tick");
   const gridColor = getThemeColor("--chart-grid");
   const legendColor = getThemeColor("--chart-legend");
 
-  if (trendChartInstance) {
-    trendChartInstance.destroy();
-  }
-
   const labels = series.map((pt) => pt.date);
   const prices = series.map((pt) => pt.price);
+  const pointRad = series.length > 35 ? 0 : 2.5;
+
+  const priceGradient = ctx.createLinearGradient(0, 0, 0, 320);
+  priceGradient.addColorStop(0, "rgba(59, 130, 246, 0.16)");
+  priceGradient.addColorStop(1, "rgba(59, 130, 246, 0)");
 
   const isRankMode = activeTrendMode === "rank";
   const datasets = isRankMode
@@ -459,9 +918,10 @@ function renderTrendChart(series) {
         {
           label: "Daily Rank",
           data: series.map((pt) => pt.rank),
-          borderColor: "#a855f7",
-          backgroundColor: "#a855f7",
-          pointRadius: 2,
+          borderColor: "#818cf8",
+          backgroundColor: "#818cf8",
+          borderWidth: 2,
+          pointRadius: pointRad,
           pointHoverRadius: 5,
           tension: 0.2,
           yAxisID: "y",
@@ -470,8 +930,10 @@ function renderTrendChart(series) {
           label: "Price (€)",
           data: prices,
           borderColor: "#3b82f6",
-          backgroundColor: "#3b82f6",
-          pointRadius: 2,
+          backgroundColor: priceGradient,
+          fill: true,
+          borderWidth: 2,
+          pointRadius: pointRad,
           pointHoverRadius: 5,
           tension: 0.2,
           yAxisID: "y1",
@@ -479,22 +941,24 @@ function renderTrendChart(series) {
       ]
     : [
         {
-          label: "⭐ Composite Score",
+          label: "Composite Score",
           data: series.map((pt) => pt.composite),
-          borderColor: "#22c55e",
-          backgroundColor: "#22c55e",
-          pointRadius: 2,
+          borderColor: "#10b981",
+          backgroundColor: "#10b981",
+          borderWidth: 2,
+          pointRadius: pointRad,
           pointHoverRadius: 5,
           tension: 0.2,
           yAxisID: "y",
         },
         {
-          label: "Total Value Score",
+          label: "Value Score",
           data: series.map((pt) => pt.value),
           borderColor: "#f59e0b",
           backgroundColor: "#f59e0b",
+          borderWidth: 1.75,
           borderDash: [5, 4],
-          pointRadius: 1.5,
+          pointRadius: 0,
           pointHoverRadius: 4,
           tension: 0.2,
           yAxisID: "y",
@@ -503,8 +967,10 @@ function renderTrendChart(series) {
           label: "Price (€)",
           data: prices,
           borderColor: "#3b82f6",
-          backgroundColor: "#3b82f6",
-          pointRadius: 2,
+          backgroundColor: priceGradient,
+          fill: true,
+          borderWidth: 2,
+          pointRadius: pointRad,
           pointHoverRadius: 5,
           tension: 0.2,
           yAxisID: "y1",
@@ -532,7 +998,7 @@ function renderTrendChart(series) {
         position: "left",
         min: 0,
         max: 100,
-        title: { display: true, text: "Score", color: textColor },
+        title: { display: true, text: "Score (0–100)", color: textColor },
         ticks: { color: textColor },
         grid: { color: gridColor },
       };
@@ -551,8 +1017,16 @@ function renderTrendChart(series) {
         intersect: false,
       },
       plugins: {
-        legend: { labels: { color: legendColor } },
+        legend: {
+          labels: {
+            color: legendColor,
+            usePointStyle: true,
+            boxWidth: 8,
+            boxHeight: 8,
+          },
+        },
         tooltip: {
+          ...getTooltipConfig(),
           callbacks: {
             label: (context) => {
               const label = context.dataset.label || "";
@@ -592,16 +1066,30 @@ function renderTrendChart(series) {
 }
 
 async function initDashboard() {
+  buildMethodologyGlossary();
+
   try {
     const [snapRes, histRes] = await Promise.all([
-      fetch("data/web_today_snapshot.json").catch(() => null),
+      fetch("data/web_today_snapshot.json"),
       fetch("data/web_historical_timeseries.json").catch(() => null),
     ]);
 
-    if (snapRes && snapRes.ok) masterData = await snapRes.json();
-    if (histRes && histRes.ok) historicalData = await histRes.json();
+    if (!snapRes || !snapRes.ok) {
+      throw new Error(
+        `Snapshot request failed (${snapRes ? snapRes.status : "network error"})`,
+      );
+    }
 
-    if (!masterData || masterData.length === 0) return;
+    masterData = await snapRes.json();
+    if (histRes && histRes.ok) {
+      historicalData = await histRes.json();
+    } else {
+      console.warn("Historical timeseries unavailable; trend chart will be empty.");
+    }
+
+    if (!Array.isArray(masterData) || masterData.length === 0) {
+      throw new Error("Snapshot dataset is empty.");
+    }
 
     if (masterData[0].Date) {
       document.getElementById("last-updated-date").textContent =
@@ -639,7 +1127,14 @@ async function initDashboard() {
   } catch (error) {
     console.error("Error loading data:", error);
     document.getElementById("table-body").innerHTML = `
-      <tr><td class="table-status-error">Failed to load real-time analytics data.</td></tr>`;
+      <tr>
+        <td colspan="12" class="table-status-error">
+          Failed to load market analytics data.
+          <div class="table-empty__actions">
+            <button id="retryLoadBtn" type="button" class="secondary-btn secondary-btn--sm">Retry</button>
+          </div>
+        </td>
+      </tr>`;
   }
 }
 
@@ -650,13 +1145,23 @@ function buildColumnToggles() {
 
   allColumns.forEach((col) => {
     const isActive = visibleColumns.includes(col);
+    const isLocked = col === "Ticker";
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = `column-chip ${isActive ? "column-chip--active" : "column-chip--inactive"}`;
-    btn.textContent = col;
+    btn.dataset.columnKey = col;
+    btn.className = `column-chip ${isActive ? "column-chip--active" : "column-chip--inactive"}${isLocked ? " column-chip--locked" : ""}`;
+    btn.setAttribute("aria-pressed", String(isActive));
+    if (isLocked) {
+      btn.setAttribute("aria-disabled", "true");
+      btn.title = "Ticker column is pinned and always visible";
+    }
+    btn.textContent = getMetricLabel(col);
 
-    btn.onclick = () => {
+    btn.addEventListener("click", () => {
+      if (isLocked) return;
+
       if (visibleColumns.includes(col)) {
+        if (visibleColumns.length <= 1) return;
         visibleColumns = visibleColumns.filter((c) => c !== col);
       } else {
         const originalIndex = allColumns.indexOf(col);
@@ -665,30 +1170,45 @@ function buildColumnToggles() {
           (a, b) => allColumns.indexOf(a) - allColumns.indexOf(b),
         );
       }
+
+      const nowActive = visibleColumns.includes(col);
+      btn.classList.toggle("column-chip--active", nowActive);
+      btn.classList.toggle("column-chip--inactive", !nowActive);
+      btn.setAttribute("aria-pressed", String(nowActive));
+
+      updateColumnsButtonLabel();
       saveVisibleColumns();
-      buildColumnToggles();
-      applyFilters();
-    };
+      sortAndRenderTable();
+    });
 
     container.appendChild(btn);
   });
+
+  updateColumnsButtonLabel();
 }
 
 function updateSummaryCards(filteredData) {
   document.getElementById("kpi-total").textContent = filteredData.length;
 
+  const uniqueSectors = new Set(
+    filteredData.map((s) => s.Industry).filter(Boolean),
+  );
+  document.getElementById("kpi-total-sub").textContent =
+    `of ${masterData.length} tracked · ${uniqueSectors.size} sector${uniqueSectors.size === 1 ? "" : "s"}`;
+
   if (filteredData.length === 0) {
     document.getElementById("kpi-score").textContent = "-";
+    document.getElementById("kpi-score-sub").textContent = "No matching stocks";
     document.getElementById("kpi-upside").textContent = "-";
+    document.getElementById("kpi-upside-sub").textContent = "No matching stocks";
     document.getElementById("kpi-sector").textContent = "-";
+    document.getElementById("kpi-sector-sub").textContent = "No matching stocks";
     return;
   }
 
   let totalScore = 0;
   let validScoreCount = 0;
-  let totalUpside = 0;
-  let validUpsideCount = 0;
-
+  const validUpsides = [];
   const industryScores = {};
 
   filteredData.forEach((stock) => {
@@ -696,7 +1216,7 @@ function updateSummaryCards(filteredData) {
     const upside = stock["Expected Upside"];
     const ind = stock["Industry"];
 
-    if (typeof score === "number") {
+    if (typeof score === "number" && !Number.isNaN(score)) {
       totalScore += score;
       validScoreCount++;
 
@@ -706,71 +1226,126 @@ function updateSummaryCards(filteredData) {
         industryScores[ind].count++;
       }
     }
-    if (typeof upside === "number") {
-      totalUpside += upside;
-      validUpsideCount++;
+    if (typeof upside === "number" && !Number.isNaN(upside)) {
+      validUpsides.push(upside);
     }
   });
 
   let topSector = "-";
-  let highestAvg = -1;
+  let topSectorAvg = null;
+  let topSectorCount = 0;
   for (const [ind, data] of Object.entries(industryScores)) {
     if (data.count >= 2) {
       const avg = data.total / data.count;
-      if (avg > highestAvg) {
-        highestAvg = avg;
+      if (topSectorAvg === null || avg > topSectorAvg) {
+        topSectorAvg = avg;
         topSector = ind;
+        topSectorCount = data.count;
       }
     }
   }
   if (topSector === "-" && Object.keys(industryScores).length > 0) {
     topSector = Object.keys(industryScores)[0];
+    const data = industryScores[topSector];
+    topSectorAvg = data.total / data.count;
+    topSectorCount = data.count;
   }
+
+  document.getElementById("kpi-sector").textContent = topSector;
+  document.getElementById("kpi-sector-sub").textContent =
+    topSectorAvg !== null
+      ? `Avg ${topSectorAvg.toFixed(1)} · ${topSectorCount} stock${topSectorCount === 1 ? "" : "s"}`
+      : "-";
 
   document.getElementById("kpi-score").textContent =
     validScoreCount > 0 ? (totalScore / validScoreCount).toFixed(1) : "-";
+  document.getElementById("kpi-score-sub").textContent =
+    `${validScoreCount}/${filteredData.length} scored · 0–100 scale`;
+
+  const medianUpside = computeMedian(validUpsides);
   document.getElementById("kpi-upside").textContent =
-    validUpsideCount > 0
-      ? (totalUpside / validUpsideCount).toFixed(1) + "%"
+    medianUpside !== null
+      ? formatPercent(medianUpside, 1, medianUpside > 0)
       : "-";
-  document.getElementById("kpi-sector").textContent = topSector;
+  document.getElementById("kpi-upside-sub").textContent =
+    `${validUpsides.length}/${filteredData.length} analyst covered`;
 }
 
 function buildTableHeaders() {
-  const thead = document.querySelector("#snapshot-table thead");
+  const table = document.getElementById("snapshot-table");
+  const thead = table.querySelector("thead");
+  table.classList.toggle(
+    "data-table--no-rank",
+    !visibleColumns.includes("Current Rank"),
+  );
+
   let headerHTML = "<tr>";
 
   visibleColumns.forEach((header) => {
-    let arrow = "";
+    let arrowHtml = "";
     let ariaSort = "none";
     if (header === currentSortKey) {
-      arrow = isAscending ? " ▲" : " ▼";
+      const symbol = isAscending ? "▲" : "▼";
+      arrowHtml = `<span class="sort-indicator">${symbol}</span>`;
       ariaSort = isAscending ? "ascending" : "descending";
     }
+
     const safeHeader = escapeHtml(header);
-    const numClass = NUMERIC_COLUMNS.has(header) ? " table-header-cell--num" : "";
+    const safeLabel = escapeHtml(getMetricLabel(header));
+    const classes = ["table-header-cell"];
+    if (NUMERIC_COLUMNS.has(header)) classes.push("table-header-cell--num");
+    if (header === "Current Rank") classes.push("col-sticky-rank");
+    if (header === "Ticker") classes.push("col-sticky-ticker");
+
+    const infoHtml = METRIC_META[header]
+      ? `<button type="button" class="info-btn" data-tooltip-key="${safeHeader}" aria-label="Explain ${safeLabel}">i</button>`
+      : "";
+
     headerHTML += `
-      <th data-sort-key="${safeHeader}" aria-sort="${ariaSort}" class="table-header-cell${numClass}">
-        ${safeHeader}${arrow}
+      <th aria-sort="${ariaSort}" class="${classes.join(" ")}">
+        <div class="th-inner">
+          <button type="button" class="th-sort-btn" data-sort-key="${safeHeader}">
+            ${safeLabel}${arrowHtml}
+          </button>
+          ${infoHtml}
+        </div>
       </th>`;
   });
+
   headerHTML += "</tr>";
   thead.innerHTML = headerHTML;
 }
 
 function renderTable(dataToRender) {
   const tbody = document.getElementById("table-body");
+
+  if (!dataToRender.length) {
+    const colSpan = Math.max(1, visibleColumns.length);
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="${colSpan}" class="table-empty">
+          No stocks match your current search or sector filter.
+          <div class="table-empty__actions">
+            <button id="emptyResetBtn" type="button" class="secondary-btn secondary-btn--sm">Reset Filters</button>
+          </div>
+        </td>
+      </tr>`;
+    return;
+  }
+
   let rowsHTML = "";
 
   dataToRender.forEach((stock) => {
-    rowsHTML += '<tr class="table-row">';
+    const safeRowTicker = escapeHtml(stock.Ticker ?? "");
+    rowsHTML += `<tr class="table-row" data-ticker="${safeRowTicker}">`;
 
     visibleColumns.forEach((header) => {
       let cellValue = stock[header];
-      let cellClass = "table-cell";
-      if (NUMERIC_COLUMNS.has(header)) {
-        cellClass += " table-cell--num";
-      }
+      const classes = ["table-cell"];
+      if (NUMERIC_COLUMNS.has(header)) classes.push("table-cell--num");
+      if (header === "Current Rank") classes.push("col-sticky-rank");
+      if (header === "Ticker") classes.push("col-sticky-ticker");
+
       let renderedCell = "";
 
       if (header === "Rank Change" || header === "7-Day Rank Change") {
@@ -783,26 +1358,48 @@ function renderTable(dataToRender) {
           cellValue = "-";
         }
 
+        classes.push("rank-change");
         if (rawChange > 0) {
-          cellClass += " rank-change rank-change--up";
+          classes.push("rank-change--up");
         } else if (rawChange < 0) {
-          cellClass += " rank-change rank-change--down";
+          classes.push("rank-change--down");
         } else {
-          cellClass += " rank-change rank-change--flat";
+          classes.push("rank-change--flat");
         }
         renderedCell = escapeHtml(cellValue);
       } else if (header === "Ticker") {
         const safeTicker = escapeHtml(stock.Ticker ?? cellValue ?? "-");
-        renderedCell = `<button type="button" data-ticker="${safeTicker}" class="ticker-link" title="View historical trend">${safeTicker} 📈</button>`;
+        renderedCell = `<button type="button" data-ticker="${safeTicker}" class="ticker-link" title="Inspect ${safeTicker} historical trend">${safeTicker}</button>`;
+      } else if (header === "Industry") {
+        const color = INDUSTRY_COLORS[cellValue] || "#64748b";
+        renderedCell = cellValue
+          ? `<span class="industry-cell"><span class="industry-dot" style="background:${color}"></span>${escapeHtml(cellValue)}</span>`
+          : "-";
+      } else if (header === "Expected Upside") {
+        if (typeof cellValue === "number" && !Number.isNaN(cellValue)) {
+          if (cellValue > 0) classes.push("upside--pos");
+          else if (cellValue < 0) classes.push("upside--neg");
+        }
+        renderedCell = escapeHtml(formatCellValue(header, cellValue));
+      } else if (header === "⭐ Composite Score") {
+        classes.push("table-cell--strong");
+        if (typeof cellValue === "number" && !Number.isNaN(cellValue)) {
+          const pct = Math.max(0, Math.min(100, cellValue));
+          renderedCell = `
+            <span class="score-cell">
+              <span>${escapeHtml(cellValue.toFixed(1))}</span>
+              <span class="score-bar-track" aria-hidden="true">
+                <span class="score-bar-fill" style="width:${pct}%"></span>
+              </span>
+            </span>`;
+        } else {
+          renderedCell = "-";
+        }
       } else {
         renderedCell = escapeHtml(formatCellValue(header, cellValue));
       }
 
-      if (header === "⭐ Composite Score") {
-        cellClass += " table-cell--strong";
-      }
-
-      rowsHTML += `<td class="${cellClass}">${renderedCell}</td>`;
+      rowsHTML += `<td class="${classes.join(" ")}">${renderedCell}</td>`;
     });
 
     rowsHTML += "</tr>";
@@ -812,17 +1409,33 @@ function renderTable(dataToRender) {
 }
 
 function updateChart(filteredData) {
-  const ctx = document.getElementById("topStocksChart").getContext("2d");
+  const canvas = document.getElementById("topStocksChart");
+  const emptyEl = document.getElementById("topStocksEmpty");
+  const ctx = canvas.getContext("2d");
 
   if (chartInstance) {
     chartInstance.destroy();
+    chartInstance = null;
   }
+
+  if (!filteredData.length) {
+    canvas.classList.add("hidden");
+    emptyEl.classList.remove("hidden");
+    return;
+  }
+
+  canvas.classList.remove("hidden");
+  emptyEl.classList.add("hidden");
 
   const top10 = [...filteredData]
     .sort((a, b) => {
       const scoreA = a["⭐ Composite Score"] ?? -Infinity;
       const scoreB = b["⭐ Composite Score"] ?? -Infinity;
-      return scoreB - scoreA;
+      if (scoreB !== scoreA) return scoreB - scoreA;
+      const valA = a["Total Value Score"] ?? -Infinity;
+      const valB = b["Total Value Score"] ?? -Infinity;
+      if (valB !== valA) return valB - valA;
+      return String(a.Ticker || "").localeCompare(String(b.Ticker || ""));
     })
     .slice(0, 10);
 
@@ -855,12 +1468,12 @@ function updateChart(filteredData) {
       labels: labels,
       datasets: [
         {
-          label: "Analyst Rating",
+          label: "Analyst Rating (×20)",
           data: analystRatings,
           type: "line",
-          borderColor: "#ef4444",
-          backgroundColor: "#ef4444",
-          pointRadius: 5,
+          borderColor: "#f59e0b",
+          backgroundColor: "#f59e0b",
+          pointRadius: 4,
           pointHoverRadius: 6,
           borderWidth: 2,
           tension: 0.25,
@@ -871,8 +1484,8 @@ function updateChart(filteredData) {
         {
           label: "Composite Score",
           data: compositeScores,
-          backgroundColor: "#22c55e",
-          borderRadius: 4,
+          backgroundColor: "#10b981",
+          borderRadius: 3,
           yAxisID: "y",
           order: 2,
         },
@@ -880,15 +1493,15 @@ function updateChart(filteredData) {
           label: "Expected Upside %",
           data: expectedUpsides,
           backgroundColor: "#3b82f6",
-          borderRadius: 4,
+          borderRadius: 3,
           yAxisID: "y1",
           order: 3,
         },
         {
-          label: "Momentum",
+          label: "Momentum (20d)",
           data: momentumScores,
-          backgroundColor: "#a855f7",
-          borderRadius: 4,
+          backgroundColor: "#818cf8",
+          borderRadius: 3,
           yAxisID: "y",
           order: 4,
         },
@@ -917,6 +1530,11 @@ function updateChart(filteredData) {
           position: "left",
           min: 0,
           max: 100,
+          title: {
+            display: true,
+            text: "Score (0–100)",
+            color: chartTick,
+          },
           border: {
             display: false,
           },
@@ -932,6 +1550,11 @@ function updateChart(filteredData) {
         y1: {
           type: "linear",
           position: "right",
+          title: {
+            display: true,
+            text: "Expected Upside %",
+            color: chartTick,
+          },
           border: {
             display: false,
           },
@@ -966,19 +1589,20 @@ function updateChart(filteredData) {
           labels: {
             color: chartLegend,
             usePointStyle: true,
-            boxWidth: 10,
-            boxHeight: 10,
-            padding: 16,
+            boxWidth: 9,
+            boxHeight: 9,
+            padding: 14,
           },
         },
         tooltip: {
+          ...getTooltipConfig(),
           callbacks: {
             label: (context) => {
               const label = context.dataset.label || "";
               const raw = context.parsed.y;
               if (raw === null || raw === undefined) return `${label}: -`;
-              if (label === "Analyst Rating") {
-                return `${label}: ${(raw / 20).toFixed(2)} / 5`;
+              if (label.startsWith("Analyst Rating")) {
+                return `Analyst Rating: ${(raw / 20).toFixed(2)} / 5`;
               }
               if (label === "Expected Upside %") {
                 return `${label}: ${raw.toFixed(1)}%`;
@@ -1023,13 +1647,34 @@ const zeroLinePlugin = {
   },
 };
 
+const sweetSpotPlugin = {
+  id: "sweetSpotPlugin",
+  afterDatasetsDraw(chart) {
+    const { ctx, chartArea } = chart;
+    if (!chartArea) return;
+    ctx.save();
+    ctx.font = "600 11px system-ui, -apple-system, sans-serif";
+    ctx.fillStyle = getThemeColor("--text-faint") || "#64748b";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    ctx.fillText(
+      "Sweet Spot: High Upside · Low Spread",
+      chartArea.left + 8,
+      chartArea.top + 8,
+    );
+    ctx.restore();
+  },
+};
+
 function updateRiskRewardChart(filteredData) {
   const canvas = document.getElementById("riskRewardChart");
+  const emptyEl = document.getElementById("riskRewardEmpty");
   if (!canvas) return;
   const ctx = canvas.getContext("2d");
 
   if (riskRewardChartInstance) {
     riskRewardChartInstance.destroy();
+    riskRewardChartInstance = null;
   }
 
   const validStocks = filteredData.filter(
@@ -1045,14 +1690,27 @@ function updateRiskRewardChart(filteredData) {
     const sortedUpsides = validStocks
       .map((s) => s["Expected Upside"])
       .sort((a, b) => a - b);
-    const q1 = quantileSorted(sortedUpsides, 0.25);
-    const q3 = quantileSorted(sortedUpsides, 0.75);
-    const iqr = q3 - q1;
-    const lowerBound = q1 - 2.0 * iqr;
-    const upperBound = q3 + 2.0 * iqr;
+    const uQ1 = quantileSorted(sortedUpsides, 0.25);
+    const uQ3 = quantileSorted(sortedUpsides, 0.75);
+    const uIqr = uQ3 - uQ1;
+    const uLo = uQ1 - 2.0 * uIqr;
+    const uHi = uQ3 + 2.0 * uIqr;
+
+    const sortedSpreads = validStocks
+      .map((s) => s["Risk Spread"])
+      .sort((a, b) => a - b);
+    const sQ1 = quantileSorted(sortedSpreads, 0.25);
+    const sQ3 = quantileSorted(sortedSpreads, 0.75);
+    const sIqr = sQ3 - sQ1;
+    const sLo = sQ1 - 2.0 * sIqr;
+    const sHi = sQ3 + 2.0 * sIqr;
+
     outliers = validStocks.filter(
       (s) =>
-        s["Expected Upside"] > upperBound || s["Expected Upside"] < lowerBound,
+        s["Expected Upside"] > uHi ||
+        s["Expected Upside"] < uLo ||
+        s["Risk Spread"] > sHi ||
+        s["Risk Spread"] < sLo,
     );
   }
 
@@ -1074,6 +1732,15 @@ function updateRiskRewardChart(filteredData) {
   const displayStocks = includeOutliers
     ? validStocks
     : validStocks.filter((s) => !outlierSet.has(s.Ticker));
+
+  if (!displayStocks.length) {
+    canvas.classList.add("hidden");
+    emptyEl?.classList.remove("hidden");
+    return;
+  }
+
+  canvas.classList.remove("hidden");
+  emptyEl?.classList.add("hidden");
 
   const byIndustry = new Map();
   displayStocks.forEach((stock) => {
@@ -1102,8 +1769,8 @@ function updateRiskRewardChart(filteredData) {
       backgroundColor: `${color}bf`,
       borderColor: color,
       borderWidth: 1.5,
-      pointRadius: 6,
-      pointHoverRadius: 9,
+      pointRadius: 5.5,
+      pointHoverRadius: 8.5,
     };
   });
 
@@ -1114,7 +1781,7 @@ function updateRiskRewardChart(filteredData) {
   riskRewardChartInstance = new Chart(ctx, {
     type: "scatter",
     data: { datasets },
-    plugins: [zeroLinePlugin],
+    plugins: [zeroLinePlugin, sweetSpotPlugin],
     options: {
       responsive: true,
       maintainAspectRatio: false,
@@ -1137,7 +1804,7 @@ function updateRiskRewardChart(filteredData) {
         x: {
           title: {
             display: true,
-            text: "Risk Spread (Best Case minus Worst Case %)",
+            text: "Risk Spread (Best Case minus Worst Case)",
             color: chartTick,
           },
           ticks: {
@@ -1166,10 +1833,13 @@ function updateRiskRewardChart(filteredData) {
           labels: {
             color: chartLegend,
             usePointStyle: true,
-            padding: 14,
+            boxWidth: 9,
+            boxHeight: 9,
+            padding: 12,
           },
         },
         tooltip: {
+          ...getTooltipConfig(),
           callbacks: {
             title: (items) => {
               const point = items[0]?.raw;
@@ -1200,6 +1870,7 @@ function updateRiskRewardChart(filteredData) {
 
 function populateIndustryDropdown(data) {
   const dropdown = document.getElementById("industryFilter");
+  dropdown.innerHTML = '<option value="ALL">All Industries</option>';
   const uniqueIndustries = [...new Set(data.map((stock) => stock.Industry))]
     .filter(Boolean)
     .sort();
@@ -1211,24 +1882,9 @@ function populateIndustryDropdown(data) {
   });
 }
 
-function applyFilters() {
-  const searchTerm = document.getElementById("searchInput").value.toUpperCase();
-  const selectedIndustry = document.getElementById("industryFilter").value;
-
-  const filteredData = masterData.filter((stock) => {
-    const matchesSearch = stock.Ticker.toUpperCase().includes(searchTerm);
-    const matchesIndustry =
-      selectedIndustry === "ALL" || stock.Industry === selectedIndustry;
-    return matchesSearch && matchesIndustry;
-  });
-
-  const filterCountEl = document.getElementById("filter-count");
-  if (filterCountEl) {
-    filterCountEl.textContent = `Showing ${filteredData.length} of ${masterData.length} stocks`;
-  }
-
+function sortAndRenderTable() {
   const sortField = SORT_KEY_MAP[currentSortKey] || currentSortKey;
-  filteredData.sort((a, b) => {
+  const sorted = [...currentFilteredData].sort((a, b) => {
     const valA = a[sortField];
     const valB = b[sortField];
     const missingA =
@@ -1238,18 +1894,64 @@ function applyFilters() {
     if (missingA && missingB) return 0;
     if (missingA) return 1;
     if (missingB) return -1;
+
+    let cmp = 0;
     if (typeof valA === "string" && typeof valB === "string") {
-      return isAscending ? valA.localeCompare(valB) : valB.localeCompare(valA);
+      cmp = isAscending ? valA.localeCompare(valB) : valB.localeCompare(valA);
+    } else {
+      cmp = isAscending ? valA - valB : valB - valA;
     }
-    return isAscending ? valA - valB : valB - valA;
+    if (cmp !== 0) return cmp;
+
+    // Deterministic secondary tie-breaker matching backend
+    const compA = a["⭐ Composite Score"] ?? -Infinity;
+    const compB = b["⭐ Composite Score"] ?? -Infinity;
+    if (compB !== compA) return compB - compA;
+    const totalA = a["Total Value Score"] ?? -Infinity;
+    const totalB = b["Total Value Score"] ?? -Infinity;
+    if (totalB !== totalA) return totalB - totalA;
+    return String(a.Ticker || "").localeCompare(String(b.Ticker || ""));
   });
 
   buildTableHeaders();
-  renderTable(filteredData);
+  renderTable(sorted);
+}
 
-  updateSummaryCards(filteredData);
-  updateChart(filteredData);
-  updateRiskRewardChart(filteredData);
+function applyFilters() {
+  const searchInput = document.getElementById("searchInput");
+  const clearBtn = document.getElementById("clearSearchBtn");
+  const searchTerm = searchInput.value.trim().toUpperCase();
+  const selectedIndustry = document.getElementById("industryFilter").value;
+
+  if (clearBtn) {
+    clearBtn.classList.toggle("hidden", searchTerm.length === 0);
+  }
+
+  currentFilteredData = masterData.filter((stock) => {
+    const ticker = String(stock.Ticker || "").toUpperCase();
+    const industry = String(stock.Industry || "").toUpperCase();
+    const matchesSearch =
+      !searchTerm || ticker.includes(searchTerm) || industry.includes(searchTerm);
+    const matchesIndustry =
+      selectedIndustry === "ALL" || stock.Industry === selectedIndustry;
+    return matchesSearch && matchesIndustry;
+  });
+
+  const filterCountEl = document.getElementById("filter-count");
+  if (filterCountEl) {
+    filterCountEl.textContent = `Showing ${currentFilteredData.length} of ${masterData.length}`;
+  }
+
+  updateSummaryCards(currentFilteredData);
+  updateChart(currentFilteredData);
+  updateRiskRewardChart(currentFilteredData);
+  sortAndRenderTable();
+}
+
+function resetFilters() {
+  document.getElementById("searchInput").value = "";
+  document.getElementById("industryFilter").value = "ALL";
+  applyFilters();
 }
 
 function handleSort(headerKey) {
@@ -1259,15 +1961,16 @@ function handleSort(headerKey) {
     currentSortKey = headerKey;
     isAscending = ASCENDING_DEFAULT_KEYS.has(headerKey);
   }
-  applyFilters();
+  sortAndRenderTable();
 }
 
 const tableHead = document.querySelector("#snapshot-table thead");
 if (tableHead) {
   tableHead.addEventListener("click", (e) => {
-    const th = e.target.closest("th[data-sort-key]");
-    if (th) {
-      handleSort(th.dataset.sortKey);
+    if (e.target.closest(".info-btn")) return;
+    const sortBtn = e.target.closest("button[data-sort-key]");
+    if (sortBtn) {
+      handleSort(sortBtn.dataset.sortKey);
     }
   });
 }
@@ -1275,23 +1978,52 @@ if (tableHead) {
 const tableBody = document.getElementById("table-body");
 if (tableBody) {
   tableBody.addEventListener("click", (e) => {
-    const btn = e.target.closest("button[data-ticker]");
-    if (btn) {
-      openTrendModal(btn.dataset.ticker);
+    const emptyReset = e.target.closest("#emptyResetBtn");
+    if (emptyReset) {
+      resetFilters();
+      return;
+    }
+    const retryBtn = e.target.closest("#retryLoadBtn");
+    if (retryBtn) {
+      initDashboard();
+      return;
+    }
+    const tickerBtn = e.target.closest("button[data-ticker]");
+    if (tickerBtn) {
+      openTrendModal(tickerBtn.dataset.ticker, tickerBtn);
+      return;
+    }
+    const row = e.target.closest("tr[data-ticker]");
+    if (row && row.dataset.ticker) {
+      openTrendModal(row.dataset.ticker, row.querySelector("button[data-ticker]") || row);
     }
   });
 }
 
 document.getElementById("searchInput").addEventListener("input", applyFilters);
 document
+  .getElementById("clearSearchBtn")
+  .addEventListener("click", () => {
+    const input = document.getElementById("searchInput");
+    input.value = "";
+    input.focus();
+    applyFilters();
+  });
+document
   .getElementById("industryFilter")
   .addEventListener("change", applyFilters);
 
-document.getElementById("resetFiltersBtn").addEventListener("click", () => {
-  document.getElementById("searchInput").value = "";
-  document.getElementById("industryFilter").value = "ALL";
-  applyFilters();
-});
+document
+  .getElementById("resetFiltersBtn")
+  .addEventListener("click", resetFilters);
+
+document
+  .getElementById("toggleColumnsDrawerBtn")
+  .addEventListener("click", () => {
+    const drawer = document.getElementById("columnsDrawer");
+    drawer.classList.toggle("hidden");
+    updateColumnsButtonLabel();
+  });
 
 document.getElementById("resetColumnsBtn").addEventListener("click", () => {
   visibleColumns = getDefaultVisibleColumns();
@@ -1301,11 +2033,11 @@ document.getElementById("resetColumnsBtn").addEventListener("click", () => {
     // Ignore storage errors
   }
   buildColumnToggles();
-  applyFilters();
+  sortAndRenderTable();
 });
 
 document
   .getElementById("toggleOutliers")
-  .addEventListener("change", applyFilters);
+  .addEventListener("change", () => updateRiskRewardChart(currentFilteredData));
 
 initDashboard();

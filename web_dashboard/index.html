@@ -4,6 +4,20 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Nordnet Quantitative Dashboard</title>
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem("nordnet-theme");
+          var theme =
+            saved === "dark" || saved === "light"
+              ? saved
+              : window.matchMedia("(prefers-color-scheme: dark)").matches
+                ? "dark"
+                : "light";
+          document.documentElement.setAttribute("data-theme", theme);
+        } catch (e) {}
+      })();
+    </script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <link rel="stylesheet" href="./styles.css" />
   </head>
@@ -13,14 +27,22 @@
         <div>
           <h1 class="page-title">Financial Analytics Terminal</h1>
           <p class="page-subtitle">
-            Automated Stock Screener &amp; Quantitative Ranking
+            OMXH Quantitative Stock Screener &amp; Ranking
           </p>
         </div>
         <div class="header-actions">
           <div class="status-badge">
-            Data Updated:
+            Updated:
             <span id="last-updated-date">-</span>
           </div>
+
+          <button
+            id="openMethodologyBtn"
+            type="button"
+            class="secondary-btn secondary-btn--header"
+          >
+            ? Methodology
+          </button>
 
           <button
             id="theme-toggle"
@@ -28,108 +50,266 @@
             class="theme-toggle"
             aria-label="Toggle dark mode"
           >
-            <span class="theme-toggle__sun">☀</span>
-            <span class="theme-toggle__moon">☾</span>
+            <svg
+              class="theme-toggle__sun"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2" />
+              <path d="M12 20v2" />
+              <path d="m4.93 4.93 1.41 1.41" />
+              <path d="m17.66 17.66 1.41 1.41" />
+              <path d="M2 12h2" />
+              <path d="M20 12h2" />
+              <path d="m6.34 17.66-1.41 1.41" />
+              <path d="m19.07 4.93-1.41 1.41" />
+            </svg>
+            <svg
+              class="theme-toggle__moon"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+            </svg>
           </button>
         </div>
       </header>
 
       <section aria-label="Market Overview">
-        <h2 class="section-title">Market Overview (Current Filter)</h2>
         <div class="kpi-grid">
-          <div class="surface-card kpi-card">
-            <span class="kpi-label">Total Assets</span>
+          <div class="kpi-card">
+            <div class="kpi-label-row">
+              <span class="kpi-label">Total Assets</span>
+              <button
+                type="button"
+                class="info-btn"
+                data-tooltip-key="kpi_total"
+                aria-label="Info about Total Assets"
+              >
+                i
+              </button>
+            </div>
             <span id="kpi-total" class="kpi-value">-</span>
+            <span id="kpi-total-sub" class="kpi-sub">-</span>
           </div>
-          <div class="surface-card kpi-card">
-            <span class="kpi-label">Top Sector</span>
-            <span
-              id="kpi-sector"
-              class="kpi-value kpi-value--truncate"
-              title="Sector with highest avg score"
-            >
-              -
-            </span>
+
+          <div class="kpi-card">
+            <div class="kpi-label-row">
+              <span class="kpi-label">Top Sector</span>
+              <button
+                type="button"
+                class="info-btn"
+                data-tooltip-key="kpi_sector"
+                aria-label="Info about Top Sector"
+              >
+                i
+              </button>
+            </div>
+            <span id="kpi-sector" class="kpi-value kpi-value--truncate">-</span>
+            <span id="kpi-sector-sub" class="kpi-sub">-</span>
           </div>
-          <div class="surface-card kpi-card">
-            <span class="kpi-label">Average Composite Score</span>
+
+          <div class="kpi-card">
+            <div class="kpi-label-row">
+              <span class="kpi-label">Avg Composite</span>
+              <button
+                type="button"
+                class="info-btn"
+                data-tooltip-key="kpi_score"
+                aria-label="Info about Avg Composite"
+              >
+                i
+              </button>
+            </div>
             <span id="kpi-score" class="kpi-value kpi-value--success">-</span>
+            <span id="kpi-score-sub" class="kpi-sub">-</span>
           </div>
-          <div class="surface-card kpi-card">
-            <span class="kpi-label">Average Upside</span>
+
+          <div class="kpi-card">
+            <div class="kpi-label-row">
+              <span class="kpi-label">Median Upside</span>
+              <button
+                type="button"
+                class="info-btn"
+                data-tooltip-key="kpi_upside"
+                aria-label="Info about Median Upside"
+              >
+                i
+              </button>
+            </div>
             <span id="kpi-upside" class="kpi-value kpi-value--accent">-</span>
+            <span id="kpi-upside-sub" class="kpi-sub">-</span>
           </div>
         </div>
       </section>
 
       <section aria-label="Filters and Search">
-        <h2 class="section-title">Search &amp; Filters</h2>
-        <div class="surface-card control-panel">
-          <div class="control-inputs">
-            <input
-              type="text"
-              id="searchInput"
-              placeholder="Search Ticker..."
-              class="control-input"
-              aria-label="Search Ticker"
-            />
+        <div class="filter-bar">
+          <div class="filter-bar__controls">
+            <div class="search-field">
+              <svg
+                class="search-field__icon"
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="11" cy="11" r="8" />
+                <path d="m21 21-4.3-4.3" />
+              </svg>
+              <input
+                type="text"
+                id="searchInput"
+                placeholder="Filter ticker or sector..."
+                class="control-input control-input--search"
+                aria-label="Filter ticker or sector"
+              />
+              <button
+                id="clearSearchBtn"
+                type="button"
+                class="search-field__clear hidden"
+                aria-label="Clear search"
+              >
+                &times;
+              </button>
+            </div>
 
             <select
               id="industryFilter"
-              class="control-input"
+              class="control-input control-input--select"
               aria-label="Filter by Industry"
             >
               <option value="ALL">All Industries</option>
             </select>
           </div>
 
-          <div class="control-actions">
+          <div class="filter-bar__meta">
             <span id="filter-count" class="filter-meta">-</span>
             <button id="resetFiltersBtn" type="button" class="secondary-btn">
-              Reset Filters
+              Reset
             </button>
           </div>
         </div>
       </section>
 
-      <section aria-label="Visual Analytics">
-        <h2 class="section-title">Top Opportunities</h2>
-        <div class="surface-card kpi-card">
-          <div class="chart-frame">
-            <canvas id="topStocksChart"></canvas>
-          </div>
-          <p class="chart-hint">Click any bar to inspect its historical trend.</p>
-        </div>
-      </section>
-
-      <section aria-label="Stock Data Matrix">
-        <h2 class="section-title">Screener Matrix</h2>
-
-        <div class="matrix-stack">
-          <div class="surface-card kpi-card">
-            <div class="panel-header-row">
-              <span class="panel-label">Toggle Visible Columns:</span>
-              <button id="resetColumnsBtn" type="button" class="secondary-btn">
-                Reset Columns
+      <section class="panel" aria-label="Top Opportunities">
+        <div class="panel-header">
+          <div class="panel-heading-group">
+            <div class="panel-title-row">
+              <h2 class="panel-title">Top Opportunities</h2>
+              <button
+                type="button"
+                class="info-btn"
+                data-tooltip-key="chart_top"
+                aria-label="Info about Top Opportunities"
+              >
+                i
               </button>
             </div>
-            <div id="column-toggles" class="chip-group"></div>
+            <p class="panel-subtitle">
+              Top 10 filtered stocks ranked by Composite Score
+            </p>
           </div>
-
-          <div class="surface-card kpi-card">
-            <div class="table-shell">
-              <table id="snapshot-table" class="data-table">
-                <thead></thead>
-                <tbody id="table-body"></tbody>
-              </table>
+        </div>
+        <div class="panel-body">
+          <div class="chart-frame">
+            <canvas id="topStocksChart"></canvas>
+            <div id="topStocksEmpty" class="chart-empty hidden">
+              No matching stocks to plot.
             </div>
           </div>
+          <p class="chart-hint">Click any bar to inspect historical trend.</p>
         </div>
       </section>
 
-      <section aria-label="Risk vs Reward Matrix">
-        <div class="section-header-row">
-          <h2 class="section-title">Risk vs. Reward Landscape</h2>
+      <section class="panel table-panel" aria-label="Screener Matrix">
+        <div class="table-toolbar">
+          <div class="panel-heading-group">
+            <div class="panel-title-row">
+              <h2 class="panel-title">Screener Matrix</h2>
+              <button
+                type="button"
+                class="info-btn"
+                data-tooltip-key="table_screener"
+                aria-label="Info about Screener Matrix"
+              >
+                i
+              </button>
+            </div>
+            <p class="panel-subtitle">
+              Click column headers to sort or any row for historical trend
+            </p>
+          </div>
+          <div class="toolbar-actions">
+            <button
+              id="toggleColumnsDrawerBtn"
+              type="button"
+              class="secondary-btn secondary-btn--sm"
+              aria-expanded="false"
+              aria-controls="columnsDrawer"
+            >
+              Columns ▾
+            </button>
+            <button
+              id="resetColumnsBtn"
+              type="button"
+              class="secondary-btn secondary-btn--sm"
+            >
+              Reset
+            </button>
+          </div>
+        </div>
+
+        <div id="columnsDrawer" class="columns-drawer hidden">
+          <div id="column-toggles" class="chip-group"></div>
+        </div>
+
+        <div class="table-shell">
+          <table id="snapshot-table" class="data-table">
+            <thead></thead>
+            <tbody id="table-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel" aria-label="Risk vs. Reward Landscape">
+        <div class="panel-header">
+          <div class="panel-heading-group">
+            <div class="panel-title-row">
+              <h2 class="panel-title">Risk vs. Reward Landscape</h2>
+              <button
+                type="button"
+                class="info-btn"
+                data-tooltip-key="chart_risk_reward"
+                aria-label="Info about Risk vs. Reward Landscape"
+              >
+                i
+              </button>
+            </div>
+            <p class="panel-subtitle">
+              Analyst target spread vs. PERT expected upside
+            </p>
+          </div>
           <div class="section-controls">
             <span id="outlier-note" class="filter-meta"></span>
             <label class="checkbox-toggle">
@@ -138,45 +318,25 @@
             </label>
           </div>
         </div>
-        <div class="surface-card kpi-card">
+        <div class="panel-body">
           <div class="chart-frame chart-frame--tall">
             <canvas id="riskRewardChart"></canvas>
+            <div id="riskRewardEmpty" class="chart-empty hidden">
+              No stocks with analyst target ranges in the current filter.
+            </div>
           </div>
-          <p class="chart-hint">Click any point to open its historical trend.</p>
+          <p class="chart-hint">Click any point to inspect historical trend.</p>
         </div>
       </section>
 
       <footer class="app-footer">
-        <h3 class="footer-title">Methodology &amp; Terminology</h3>
-        <div class="methodology-grid">
-          <div>
-            <strong class="methodology-term">⭐ Composite Score</strong>
-            Normalized 0–100 score combining winsorized (5th–95th percentile)
-            Total Value Score (35%), Industry Value Score (20%), Expected Upside
-            (30%), and inverted Risk Spread (15%). Missing analyst upside/risk
-            components are softly imputed at <code>min(observed score, 45)</code>.
-          </div>
-          <div>
-            <strong class="methodology-term">Fundamental Value Score</strong>
-            Weighted percentile rank across P/E (15%, floored at 8), P/S (15%),
-            P/B (12%), PEG (8%), Earnings Yield % (15%), EBIT Margin % (15%),
-            Dividend Yield (5%), and Bayesian Analyst Rating (15%), with a
-            gentle 0.80–1.00× completeness factor.
-          </div>
-          <div>
-            <strong class="methodology-term">Expected Upside</strong>
-            PERT weighted average
-            <code>(Worst Case + 4 × Probable Case + Best Case) / 6</code> of
-            analyst scenario return percentages (falling back to Probable Case
-            when range bounds are unavailable).
-          </div>
-          <div>
-            <strong class="methodology-term">20-Day Momentum</strong>
-            50/50 blend of positive consecutive period-over-period changes in
-            Current Price and ⭐ Composite Score over the last 20 trading
-            transitions (renormalized when one component is unavailable).
-          </div>
-        </div>
+        <span class="footer-note">
+          Scores combine percentile valuation, profitability margins, PERT
+          analyst targets, and 20-day momentum.
+        </span>
+        <button id="footerMethodologyBtn" type="button" class="text-link-btn">
+          View scoring methodology &amp; metric definitions
+        </button>
       </footer>
     </div>
 
@@ -240,10 +400,74 @@
           </div>
           <div class="modal-chart-frame">
             <canvas id="trendChartCanvas"></canvas>
+            <div id="trendChartEmpty" class="chart-empty hidden">
+              No historical price data available for this timeframe.
+            </div>
           </div>
         </div>
       </div>
     </div>
+
+    <!-- Methodology & Glossary Modal -->
+    <div
+      id="methodologyModal"
+      class="modal-backdrop hidden"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="methodologyModalTitle"
+    >
+      <div class="modal-dialog modal-dialog--glossary">
+        <div class="modal-header">
+          <h3 id="methodologyModalTitle" class="modal-title">
+            Scoring Methodology &amp; Metric Glossary
+          </h3>
+          <button
+            id="closeMethodologyBtn"
+            type="button"
+            class="modal-close"
+            aria-label="Close methodology modal"
+          >
+            &times;
+          </button>
+        </div>
+        <div class="modal-body">
+          <div class="glossary-pillars">
+            <div class="glossary-pillar">
+              <strong class="glossary-pillar__title">Composite Score (0–100)</strong>
+              <p class="glossary-pillar__desc">
+                Winsorized (5th–95th pct) blend of Value Score (35%), Sector
+                Value (20%), Expected Upside (30%), and inverted Risk Spread
+                (15%). Missing analyst upside/risk values are softly imputed at
+                <code>min(observed, 45)</code>.
+              </p>
+            </div>
+            <div class="glossary-pillar">
+              <strong class="glossary-pillar__title">Fundamental Value Score</strong>
+              <p class="glossary-pillar__desc">
+                Percentile ranks across P/E (15%, floored at 8), P/S (15%), P/B
+                (12%), PEG (8%), Earnings Yield % (15%), EBIT Margin % (15%),
+                Div. Yield (5%), and Bayesian Analyst Rating (15%), scaled by a
+                gentle <code>0.80–1.00×</code> completeness factor.
+              </p>
+            </div>
+            <div class="glossary-pillar">
+              <strong class="glossary-pillar__title">PERT Upside &amp; 20D Momentum</strong>
+              <p class="glossary-pillar__desc">
+                Upside uses <code>(Worst + 4 × Probable + Best) / 6</code> (or
+                Probable Case alone). Momentum blends positive consecutive
+                changes in Price and Composite Score over the last 20 trading
+                transitions.
+              </p>
+            </div>
+          </div>
+
+          <div class="glossary-section-heading">All Metric Definitions</div>
+          <div id="methodologyGlossaryBody" class="glossary-list"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="floatingTooltip" role="tooltip" class="floating-tooltip hidden"></div>
 
     <script src="./app.js" defer></script>
   </body>

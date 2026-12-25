@@ -44,31 +44,43 @@ playwright install chromium
 ## Common Commands
 
 - **Run daily scrape & update dashboard JSONs:**
+
   ```bash
   python src/scraper_json.py
   # Optional: adjust concurrency or override date
   python src/scraper_json.py --concurrency 3 --date 2026-12-25
   ```
+
 - **Recompute dashboard assets without scraping:**
+
   ```bash
   python src/scraper_json.py --recompute-only
   ```
+
 - **Backfill updated scoring across all historical dates:**
+
   ```bash
   python src/scraper_json.py --rescore-history
   ```
+
 - **Validate target lists & manual analyst ratings:**
+
   ```bash
   python src/validate_data.py
   ```
+
 - **Run test suite:**
+
   ```bash
   pytest -v
   ```
+
 - **Preview dashboard locally:**
+
   ```bash
   python -m http.server --directory web_dashboard 8000
   ```
+  
   Then open `http://localhost:8000`.
 
 ## Updating Tickers & Analyst Ratings
