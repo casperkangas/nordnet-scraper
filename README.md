@@ -94,16 +94,16 @@ playwright install chromium
 
 - **Fundamental Value Score (`Total Value Score` / `Industry Value Score`):**
   Weighted percentile ranks across valuation, profitability, dividend yield, and Bayesian analyst consensus (using covered stocks `Total Analysts > 0` for priors):
-  - Valuation (`50%`): `P/E` (`15%`, positive only, floored at `8.0`), `P/S` (`15%`), `P/B` (`12%`), `PEG` (`8%`)
-  - Profitability & Yield (`35%`): `Earnings Yield %` (`15%`), `EBIT Margin %` (`15%`), `Osinkotuotto` (`5%`)
-  - Analyst Sentiment (`15%`): Bayesian `Adjusted Analyst Rating` (`15%`)
-  - Sector-relative metrics require at least `2` non-null peers in that sector, and a gentle `0.80–1.00×` completeness multiplier avoids harsh penalties when optional metrics like `PEG` are missing.
+  - Valuation (`58%`): Unified TTM-first `Earnings Yield %` (`22%`, using `100 / P/E` capped at `12.5%` / `P/E ≥ 8.0` floor, with EUR-guarded `EPS / Price` fallback for unprofitable stocks), `P/S` (`16%`), `P/B` (`14%`), optional `PEG` (`6%`)
+  - Profitability & Yield (`26%`): `EBIT Margin %` (`18%`, exempt for `Finance` & `Real Estate`), `Osinkotuotto` (`8%`, capped at `12.0%` in scoring)
+  - Analyst Sentiment (`16%`): Bayesian `Adjusted Analyst Rating` (`16%`)
+  - Sector-relative metrics require at least `4` non-null peers in that sector, and a gentle `0.80–1.00×` completeness multiplier excludes optional `PEG` and N/A sector metrics from the completeness denominator.
 - **Expected Upside & Risk Spread:**
   PERT weighted average `(Worst Case + 4 × Probable Case + Best Case) / 6` (falling back to `Probable Case` when bounds are blank), with `Risk Spread = |Best Case - Worst Case|`.
 - **⭐ Composite Score (`0–100`):**
   Winsorized (5th–95th percentile) blend of `Total Value Score` (`35%`), `Industry Value Score` (`20%`), `Expected Upside` (`30%`), and inverted `Risk Spread` (`15%`). Missing optional analyst upside/risk components are softly imputed at `min(observed score, 45)`.
 - **20-Day Momentum (`📈 Momentum Score`):**
-  50/50 blend of the share of positive consecutive period-over-period transitions in `Current Price` and `⭐ Composite Score` over the last 20 trading transitions (renormalized when one component has no observations).
+  50/50 blend of the share of positive consecutive active trading-day transitions in `Current Price` and `⭐ Composite Score` over the last 20 active trading sessions (partial scrapes and market-closed holiday duplicates excluded, renormalized when one component has no observations).
 
 ## GitHub Actions Workflows
 

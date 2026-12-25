@@ -15,13 +15,11 @@ EXEL,https://www.nordnet.fi/osakkeet/kurssit/exel-composites-exel-xhel?details
 SCANFL,https://www.nordnet.fi/osakkeet/kurssit/scanfil-scanfl-xhel?details
 CTH1V,https://www.nordnet.fi/osakkeet/kurssit/componenta-cth1v-xhel?details
 GLA1V,https://www.nordnet.fi/osakkeet/kurssit/glaston-gla1v-xhel?details
-VIK1V,https://www.nordnet.fi/osakkeet/kurssit/viking-line-vik1v-xhel?details
 PON1V,https://www.nordnet.fi/osakkeet/kurssit/ponsse-pon1v-xhel?details
 YIT,https://www.nordnet.fi/osakkeet/kurssit/yit-corporation-yit-xhel?details
 HIAB,https://www.nordnet.fi/osakkeet/kurssit/hiab-b-hiab-xhel?details
 TYRES,https://www.nordnet.fi/osakkeet/kurssit/nokian-renkaat-tyres-xhel?details
 KALMAR,https://www.nordnet.fi/osakkeet/kurssit/kalmar-xhel?details
-ALMA,https://www.nordnet.fi/osakkeet/kurssit/alma-media-alma-xhel?details
 SUY1V,https://www.nordnet.fi/osakkeet/kurssit/suominen-suy1v-xhel?details
 KREATE,https://www.nordnet.fi/osakkeet/kurssit/kreate-group-kreate-xhel?details
 SRV1V,https://www.nordnet.fi/osakkeet/kurssit/srv-group-srv1v-xhel?details
@@ -32,3 +30,4 @@ EEZY,https://www.nordnet.fi/osakkeet/kurssit/eezy-xhel?details
 KOSKI,https://www.nordnet.fi/osakkeet/kurssit/koskisen-koski-xhel?details
 LAPWALL,https://www.nordnet.fi/osakkeet/kurssit/lap-wall-lapwall-fsme?details
 SENSO,https://www.nordnet.fi/osakkeet/kurssit/sensofusion-senso-xhel?details
+FIA1S,https://www.nordnet.fi/osakkeet/kurssit/finnair-fia1s-xhel?details

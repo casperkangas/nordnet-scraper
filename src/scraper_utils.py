@@ -182,6 +182,79 @@ def calculate_momentum_score(df: pd.DataFrame) -> pd.Series:
     return (raw_sum / total_weight.replace(0, np.nan)).round(1)
 
 
+def get_non_partial_dates(
+    df: pd.DataFrame,
+    min_coverage_ratio: float = 0.5,
+) -> list[str]:
+    """Return sorted dates whose ticker count meets the median coverage threshold."""
+    if df.empty or "Date" not in df.columns:
+        return []
+
+    counts = (
+        df.groupby("Date")["Ticker"].nunique()
+        if "Ticker" in df.columns
+        else df.groupby("Date").size()
+    )
+    dates = sorted(counts.index.tolist())
+    if len(dates) < 3:
+        return [d if isinstance(d, str) else str(d) for d in dates]
+
+    median_count = float(counts.median())
+    threshold = median_count * min_coverage_ratio
+    return [
+        d if isinstance(d, str) else str(d)
+        for d in dates
+        if float(counts.loc[d]) >= threshold
+    ]
+
+
+def get_active_trading_dates(
+    df: pd.DataFrame,
+    same_price_threshold: float = 0.95,
+    min_common: int = 10,
+    min_coverage_ratio: float = 0.5,
+) -> list[str]:
+    """Exclude partial scrapes and market-closed holiday dates with unchanged prices."""
+    candidate_dates = get_non_partial_dates(df, min_coverage_ratio=min_coverage_ratio)
+    if (
+        not candidate_dates
+        or "Current Price" not in df.columns
+        or "Ticker" not in df.columns
+    ):
+        return candidate_dates
+
+    active_dates: list[str] = []
+    prev_prices: pd.Series | None = None
+
+    for run_date in candidate_dates:
+        day_rows = df[df["Date"] == run_date].dropna(subset=["Current Price"])
+        cur_prices = (
+            day_rows.drop_duplicates(subset=["Ticker"], keep="last")
+            .set_index("Ticker")["Current Price"]
+        )
+        cur_prices = pd.to_numeric(cur_prices, errors="coerce").dropna()
+
+        if prev_prices is None:
+            active_dates.append(run_date)
+            if not cur_prices.empty:
+                prev_prices = cur_prices
+            continue
+
+        common = cur_prices.index.intersection(prev_prices.index)
+        if len(common) >= min_common:
+            same_ratio = float(
+                (cur_prices.loc[common] == prev_prices.loc[common]).mean()
+            )
+            if same_ratio >= same_price_threshold:
+                continue
+
+        active_dates.append(run_date)
+        if not cur_prices.empty:
+            prev_prices = cur_prices
+
+    return active_dates
+
+
 def format_rank_change(current_rank, previous_rank):
     if pd.isna(previous_rank):
         return "-"

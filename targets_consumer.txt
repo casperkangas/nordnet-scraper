@@ -18,3 +18,5 @@ ATRAV,https://www.nordnet.fi/osakkeet/kurssit/atria-a-atrav-xhel?details
 APETIT,https://www.nordnet.fi/osakkeet/kurssit/apetit-xhel?details
 RELAIS,https://www.nordnet.fi/osakkeet/kurssit/relais-group-relais-xhel?details
 SANOMA,https://www.nordnet.fi/osakkeet/kurssit/sanoma-xhel?details
+ALMA,https://www.nordnet.fi/osakkeet/kurssit/alma-media-alma-xhel?details
+VIK1V,https://www.nordnet.fi/osakkeet/kurssit/viking-line-vik1v-xhel?details

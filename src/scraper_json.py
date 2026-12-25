@@ -9,6 +9,7 @@ import time
 from zoneinfo import ZoneInfo
 
 import numpy as np
+import openpyxl
 import pandas as pd
 from playwright.async_api import async_playwright
 
@@ -20,6 +21,8 @@ from scraper_utils import (
     calculate_direction_counts,
     calculate_momentum_score,
     format_rank_change,
+    get_active_trading_dates,
+    get_non_partial_dates,
     sort_for_ranking,
 )
 
@@ -57,6 +60,39 @@ REQUEST_DELAY_SECONDS = 0.35
 MOMENTUM_WINDOW_DAYS = 20
 MIN_SUCCESS_RATIO = 0.80
 MAX_MISSING_PRICE_RATIO = 0.20
+
+CURRENCY_METRICS = frozenset({"Liikevaihto", "EBIT", "EPS", "Osinko/osake"})
+CURRENCY_PATTERN = re.compile(r"\b(EUR|SEK|USD|NOK|DKK)\b", re.IGNORECASE)
+
+SNAPSHOT_DROP_COLUMNS = frozenset(
+    {"Date", "Previous Rank", "Analyst Rating", "Rank Change", "7-Day Rank Change"}
+)
+SNAPSHOT_INT_COLUMNS = frozenset(
+    {
+        "Current Rank",
+        "Rank Change Value",
+        "7-Day Rank Change Value",
+        "Buy",
+        "Hold",
+        "Sell",
+        "Total Analysts",
+        "Price ↑",
+        "Price ↓",
+        "Score ↑",
+        "Score ↓",
+        "Omistajia Nordnetissä*",
+        "Data Completeness %",
+        "Liikevaihto",
+        "EBIT",
+    }
+)
+SNAPSHOT_FLOAT_DECIMALS = {
+    "Current Price": 4,
+    "Expected Upside": 1,
+    "Risk Spread": 1,
+    "⭐ Composite Score": 1,
+    "📈 Momentum Score": 1,
+}
 
 DERIVED_SCORE_COLUMNS = [
     "EBIT Margin %",
@@ -123,11 +159,11 @@ def parse_price(raw_text: str | None) -> float | None:
     return value if math.isfinite(value) else None
 
 
-def parse_metric_aria_label(
+def parse_metric_aria_label_with_currency(
     aria_label: str | None,
     metrics_to_keep: list[str] | tuple[str, ...] | set[str] = METRICS_TO_KEEP,
-) -> tuple[str, float | str | None] | None:
-    """Parse a button aria-label into (metric_name, clean_value) if allowlisted."""
+) -> tuple[str, float | str | None, str | None] | None:
+    """Parse a button aria-label into (metric_name, clean_value, currency_code) if allowlisted."""
     if not aria_label or ":" not in aria_label:
         return None
 
@@ -138,20 +174,42 @@ def parse_metric_aria_label(
 
     raw_value = raw_value.strip()
     if "Ei käytettävissä" in raw_value:
-        return metric_name, None
+        return metric_name, None, None
 
-    clean_text = raw_value.replace("EUR", "").replace("%", "").replace("\xa0", " ").strip()
+    currency_match = CURRENCY_PATTERN.search(raw_value)
+    currency = currency_match.group(1).upper() if currency_match else None
+
+    clean_text = (
+        CURRENCY_PATTERN.sub("", raw_value)
+        .replace("%", "")
+        .replace("\xa0", " ")
+        .strip()
+    )
     numeric_candidate = re.sub(r"\s+", "", clean_text).replace(",", ".")
     if not numeric_candidate:
-        return metric_name, clean_text
+        return metric_name, clean_text, currency
 
     try:
         value = float(numeric_candidate)
         if math.isfinite(value):
-            return metric_name, value
+            return metric_name, value, currency
     except ValueError:
         pass
-    return metric_name, clean_text
+    return metric_name, clean_text, currency
+
+
+def parse_metric_aria_label(
+    aria_label: str | None,
+    metrics_to_keep: list[str] | tuple[str, ...] | set[str] = METRICS_TO_KEEP,
+) -> tuple[str, float | str | None] | None:
+    """Parse a button aria-label into (metric_name, clean_value) if allowlisted."""
+    parsed = parse_metric_aria_label_with_currency(
+        aria_label, metrics_to_keep=metrics_to_keep
+    )
+    if parsed is None:
+        return None
+    metric_name, clean_value, _currency = parsed
+    return metric_name, clean_value
 
 
 def validate_scrape_results(
@@ -232,12 +290,19 @@ async def scrape_stock_on_page(page, target: dict, today_str: str) -> dict:
         "button[aria-label*=':']",
         "els => els.map(e => e.getAttribute('aria-label'))",
     )
+    reporting_currency = None
     for aria_label in aria_labels:
-        parsed_metric = parse_metric_aria_label(aria_label)
+        parsed_metric = parse_metric_aria_label_with_currency(aria_label)
         if parsed_metric is not None:
-            metric_name, clean_value = parsed_metric
+            metric_name, clean_value, currency = parsed_metric
             stock_data[metric_name] = clean_value
+            if metric_name in CURRENCY_METRICS and currency is not None:
+                if reporting_currency is None or (
+                    reporting_currency == "EUR" and currency != "EUR"
+                ):
+                    reporting_currency = currency
 
+    stock_data["Reporting Currency"] = reporting_currency or "EUR"
     return stock_data
 
 
@@ -329,6 +394,24 @@ async def scrape_all_stocks(
     return [results[idx] for idx in sorted(results)]
 
 
+def get_ratings_updated_date(manual_file: Path = MANUAL_RATINGS_PATH) -> str | None:
+    """Read the internal workbook modified date (YYYY-MM-DD) from Manual_Analyst_Ratings.xlsx."""
+    if not manual_file.exists():
+        return None
+    wb = None
+    try:
+        wb = openpyxl.load_workbook(manual_file, read_only=True)
+        modified = getattr(wb.properties, "modified", None)
+        if modified is not None:
+            return modified.date().isoformat()
+    except Exception as exc:
+        print(f"Notice: Could not read modified timestamp from {manual_file}: {exc}")
+    finally:
+        if wb is not None:
+            wb.close()
+    return None
+
+
 def merge_manual_ratings(
     df: pd.DataFrame,
     manual_file: Path = MANUAL_RATINGS_PATH,
@@ -350,7 +433,7 @@ def merge_manual_ratings(
         merged["Analyst Rating"] = np.where(
             merged["Total Analysts"] > 0,
             total_points / merged["Total Analysts"],
-            None,
+            np.nan,
         )
     else:
         print(f"Notice: {manual_file} not found. Skipping analyst scores.")
@@ -392,7 +475,57 @@ def save_master_history(
     out.to_json(master_path, orient="records", lines=True, force_ascii=False)
 
 
-def build_dashboard_outputs(final_df: pd.DataFrame, today_str: str) -> dict:
+def build_snapshot_export(
+    today_df: pd.DataFrame,
+    today_str: str,
+    ratings_updated: str | None = None,
+) -> dict:
+    """Build a compact strict-JSON envelope for web_today_snapshot.json."""
+    stocks: list[dict] = []
+    for raw_record in today_df.to_dict(orient="records"):
+        clean_record: dict = {}
+        for key, val in raw_record.items():
+            if key in SNAPSHOT_DROP_COLUMNS:
+                continue
+            if key == "Reporting Currency":
+                if pd.notna(val):
+                    currency = str(val).strip().upper()
+                    if currency and currency != "EUR":
+                        clean_record[key] = currency
+                continue
+
+            if val is None or (not isinstance(val, str) and pd.isna(val)):
+                clean_record[key] = None
+            elif key in SNAPSHOT_INT_COLUMNS:
+                try:
+                    num = float(val)
+                    clean_record[key] = int(round(num)) if math.isfinite(num) else None
+                except (TypeError, ValueError):
+                    clean_record[key] = None
+            elif isinstance(val, (int, float, np.number)) and not isinstance(val, bool):
+                num = float(val)
+                if not math.isfinite(num):
+                    clean_record[key] = None
+                else:
+                    decimals = SNAPSHOT_FLOAT_DECIMALS.get(key, 2)
+                    rounded = round(num, decimals)
+                    clean_record[key] = 0.0 if rounded == 0 else rounded
+            else:
+                clean_record[key] = val
+        stocks.append(clean_record)
+
+    return {
+        "date": today_str,
+        "ratings_updated": ratings_updated,
+        "stocks": stocks,
+    }
+
+
+def build_dashboard_outputs(
+    final_df: pd.DataFrame,
+    today_str: str,
+    ratings_updated: str | None = None,
+) -> dict:
     """Compute composite scores, snapshot rankings, trends, momentum, and historical series."""
     df = final_df.copy()
     df["Date"] = pd.to_datetime(df["Date"]).dt.strftime("%Y-%m-%d")
@@ -409,23 +542,35 @@ def build_dashboard_outputs(final_df: pd.DataFrame, today_str: str) -> dict:
         set(today_df["Ticker"].unique()) if not today_df.empty else set(df["Ticker"].unique())
     )
 
-    past_dates = sorted(df[df["Date"] < today_str]["Date"].unique())
-    last_date = past_dates[-1] if past_dates else None
-    rankings_by_date = build_rankings_by_date(df)
+    history_up_to_today = df[df["Date"] <= today_str].copy()
+    active_dates = get_active_trading_dates(history_up_to_today)
+    active_df = history_up_to_today[history_up_to_today["Date"].isin(active_dates)].copy()
+    past_active_dates = [run_date for run_date in active_dates if run_date < today_str]
+
+    if today_str in active_dates:
+        last_date = past_active_dates[-1] if past_active_dates else None
+    else:
+        last_date = (
+            past_active_dates[-2]
+            if len(past_active_dates) >= 2
+            else (past_active_dates[-1] if past_active_dates else None)
+        )
+
+    rankings_by_date = build_rankings_by_date(active_df)
     previous_ranks = rankings_by_date.get(last_date, {}) if last_date else {}
 
     print(
         f"Calculating rolling {MOMENTUM_WINDOW_DAYS}-day momentum counts "
         "(period-over-period consecutive changes)..."
     )
-    if "Current Price" in df.columns:
+    if "Current Price" in active_df.columns:
         momentum_price = calculate_direction_counts(
-            df, "Current Price", "Price ↑", "Price ↓", window=MOMENTUM_WINDOW_DAYS
+            active_df, "Current Price", "Price ↑", "Price ↓", window=MOMENTUM_WINDOW_DAYS
         )
         today_df = today_df.merge(momentum_price, on="Ticker", how="left")
 
     momentum_score = calculate_direction_counts(
-        df, "⭐ Composite Score", "Score ↑", "Score ↓", window=MOMENTUM_WINDOW_DAYS
+        active_df, "⭐ Composite Score", "Score ↑", "Score ↓", window=MOMENTUM_WINDOW_DAYS
     )
     today_df = today_df.merge(momentum_score, on="Ticker", how="left")
 
@@ -453,7 +598,7 @@ def build_dashboard_outputs(final_df: pd.DataFrame, today_str: str) -> dict:
     )
 
     target_date_7d = str(datetime.strptime(today_str, "%Y-%m-%d").date() - timedelta(days=7))
-    valid_7d_dates = [run_date for run_date in past_dates if run_date <= target_date_7d]
+    valid_7d_dates = [run_date for run_date in past_active_dates if run_date <= target_date_7d]
     date_7d = valid_7d_dates[-1] if valid_7d_dates else None
     previous_7d_ranks = rankings_by_date.get(date_7d, {}) if date_7d else {}
 
@@ -469,6 +614,10 @@ def build_dashboard_outputs(final_df: pd.DataFrame, today_str: str) -> dict:
         axis=1,
     )
     today_df = today_df.drop(columns=["Previous Rank 7d"], errors="ignore")
+
+    snapshot_export = build_snapshot_export(
+        today_df, today_str, ratings_updated=ratings_updated
+    )
 
     def _clean_opt_float(value, decimals: int) -> float | None:
         if pd.isna(value):
@@ -486,7 +635,7 @@ def build_dashboard_outputs(final_df: pd.DataFrame, today_str: str) -> dict:
             return None
         return int(num)
 
-    ranked_history_df = df.copy()
+    ranked_history_df = active_df.copy()
     ranked_history_df["Rank"] = assign_daily_ranks(ranked_history_df)
 
     export_source = ranked_history_df[ranked_history_df["Ticker"].isin(active_tickers)].copy()
@@ -527,6 +676,7 @@ def build_dashboard_outputs(final_df: pd.DataFrame, today_str: str) -> dict:
     return {
         "final_df": df,
         "today_df": today_df,
+        "snapshot_export": snapshot_export,
         "historical_export": historical_export,
     }
 
@@ -536,11 +686,26 @@ def export_web_assets(outputs: dict, web_data_dir: Path = WEB_DATA_DIR) -> None:
     print("Exporting compact web-ready JSON panels...")
     web_data_dir.mkdir(parents=True, exist_ok=True)
 
-    outputs["today_df"].to_json(
-        web_data_dir / "web_today_snapshot.json",
-        orient="records",
-        force_ascii=False,
-    )
+    snapshot_payload = outputs.get("snapshot_export")
+    if snapshot_payload is None:
+        today_df = outputs["today_df"]
+        fallback_date = (
+            str(today_df["Date"].iloc[0])
+            if not today_df.empty and "Date" in today_df.columns
+            else get_today_str()
+        )
+        snapshot_payload = build_snapshot_export(today_df, fallback_date)
+
+    with (web_data_dir / "web_today_snapshot.json").open(
+        "w", encoding="utf-8"
+    ) as handle:
+        json.dump(
+            snapshot_payload,
+            handle,
+            ensure_ascii=False,
+            separators=(",", ":"),
+            allow_nan=False,
+        )
 
     with (web_data_dir / "web_historical_timeseries.json").open(
         "w", encoding="utf-8"
@@ -573,7 +738,10 @@ def append_run_log(
         log_file.write(log_message)
 
 
-def rescore_historical_dataframe(df: pd.DataFrame) -> pd.DataFrame:
+def rescore_historical_dataframe(
+    df: pd.DataFrame,
+    target_industries: dict[str, str] | None = None,
+) -> pd.DataFrame:
     """Re-apply current scoring logic independently across every historical date."""
     if df.empty:
         return df.copy()
@@ -582,9 +750,25 @@ def rescore_historical_dataframe(df: pd.DataFrame) -> pd.DataFrame:
     cleaned["Date"] = pd.to_datetime(cleaned["Date"]).dt.strftime("%Y-%m-%d")
     if "Industry" in cleaned.columns:
         cleaned["Industry"] = cleaned["Industry"].replace({"Real_estate": "Real Estate"})
+    if target_industries and {"Ticker", "Industry"}.issubset(cleaned.columns):
+        cleaned["Industry"] = (
+            cleaned["Ticker"].map(target_industries).fillna(cleaned["Industry"])
+        )
+
     cleaned = cleaned.drop_duplicates(subset=["Date", "Ticker"], keep="last").reset_index(
         drop=True
     )
+
+    valid_dates = get_non_partial_dates(cleaned)
+    all_dates = sorted(cleaned["Date"].dropna().unique())
+    dropped_dates = sorted(set(all_dates) - set(valid_dates))
+    if dropped_dates:
+        print(
+            "Excluding partial-scrape date(s) from master history: "
+            + ", ".join(dropped_dates)
+        )
+        cleaned = cleaned[cleaned["Date"].isin(valid_dates)].reset_index(drop=True)
+
     cleaned = cleaned.drop(columns=DERIVED_SCORE_COLUMNS, errors="ignore")
 
     rescored_groups = []
@@ -606,6 +790,7 @@ def run_pipeline(
 ) -> dict:
     """Run scraping, historical rescoring, or dashboard recomputation."""
     start_time = time.time()
+    ratings_updated = get_ratings_updated_date(MANUAL_RATINGS_PATH)
 
     if rescore_history:
         print("Running in --rescore-history mode across all stored historical dates...")
@@ -614,9 +799,15 @@ def run_pipeline(
             raise FileNotFoundError(
                 f"No master history found at {MASTER_JSONL_PATH} or {LEGACY_MASTER_JSON_PATH}."
             )
-        rescored_df = rescore_historical_dataframe(final_df)
+        targets = load_targets(PROJECT_ROOT)
+        target_industries = {t["ticker"]: t["industry"] for t in targets}
+        rescored_df = rescore_historical_dataframe(
+            final_df, target_industries=target_industries
+        )
         today_str = target_date or str(rescored_df["Date"].max())
-        outputs = build_dashboard_outputs(rescored_df, today_str)
+        outputs = build_dashboard_outputs(
+            rescored_df, today_str, ratings_updated=ratings_updated
+        )
         save_master_history(outputs["final_df"], MASTER_JSONL_PATH)
         export_web_assets(outputs, WEB_DATA_DIR)
     elif recompute_only:
@@ -627,7 +818,9 @@ def run_pipeline(
                 f"No master history found at {MASTER_JSONL_PATH} or {LEGACY_MASTER_JSON_PATH}."
             )
         today_str = target_date or str(final_df["Date"].max())
-        outputs = build_dashboard_outputs(final_df, today_str)
+        outputs = build_dashboard_outputs(
+            final_df, today_str, ratings_updated=ratings_updated
+        )
         export_web_assets(outputs, WEB_DATA_DIR)
     else:
         print("⏱️ Starting the scraping engine...")
@@ -649,7 +842,9 @@ def run_pipeline(
         else:
             combined_df = df
 
-        outputs = build_dashboard_outputs(combined_df, today_str)
+        outputs = build_dashboard_outputs(
+            combined_df, today_str, ratings_updated=ratings_updated
+        )
         save_master_history(outputs["final_df"], MASTER_JSONL_PATH)
         export_web_assets(outputs, WEB_DATA_DIR)
         append_run_log(len(outputs["today_df"]), time.time() - start_time, LOG_PATH)

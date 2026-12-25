@@ -1,4 +1,5 @@
 import asyncio
+from datetime import datetime
 import json
 import tempfile
 import unittest
@@ -6,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
+import openpyxl
 import pandas as pd
 
 import scraper_json
@@ -17,6 +19,8 @@ from scraper_utils import (
     calculate_direction_counts,
     calculate_momentum_score,
     format_rank_change,
+    get_active_trading_dates,
+    get_non_partial_dates,
 )
 
 
@@ -173,7 +177,78 @@ class TestScraperJsonLogic(unittest.TestCase):
         self.assertEqual(rankings["2026-08-02"]["STOCK_A"], 1)
         self.assertEqual(rankings["2026-08-02"]["STOCK_B"], 2)
 
-    def test_parse_price(self):
+    def test_parse_metric_aria_label_with_currency(self):
+        self.assertEqual(
+            scraper_json.parse_metric_aria_label_with_currency(
+                "Liikevaihto: 103\xa0500\xa0000 SEK"
+            ),
+            ("Liikevaihto", 103500000.0, "SEK"),
+        )
+        self.assertEqual(
+            scraper_json.parse_metric_aria_label_with_currency("EPS: 1,25 SEK"),
+            ("EPS", 1.25, "SEK"),
+        )
+        self.assertEqual(
+            scraper_json.parse_metric_aria_label_with_currency("EBIT: 2\xa0500\xa0000 EUR"),
+            ("EBIT", 2500000.0, "EUR"),
+        )
+        self.assertEqual(
+            scraper_json.parse_metric_aria_label_with_currency("EPS: 0,40 USD"),
+            ("EPS", 0.4, "USD"),
+        )
+        self.assertEqual(
+            scraper_json.parse_metric_aria_label_with_currency("Osinkotuotto: 5,25 %"),
+            ("Osinkotuotto", 5.25, None),
+        )
+        self.assertEqual(
+            scraper_json.parse_metric_aria_label_with_currency("PEG: Ei käytettävissä"),
+            ("PEG", None, None),
+        )
+
+    def test_scrape_stock_on_page_records_reporting_currency(self):
+        async def sek_handler():
+            return {
+                "price_texts": ["8,67"],
+                "aria_labels": [
+                    "P/E: 17,15",
+                    "Liikevaihto: 100\xa0000\xa0000 SEK",
+                    "EBIT: 5\xa0000\xa0000 SEK",
+                    "EPS: 2,50 SEK",
+                ],
+            }
+
+        async def eur_handler():
+            return {
+                "price_texts": ["10,00"],
+                "aria_labels": ["P/E: 12,0", "EPS: 0,83 EUR"],
+            }
+
+        targets = [
+            {"ticker": "SSABBH", "url": "https://example.com/ssabbh", "industry": "Industrial"},
+            {"ticker": "EURCO", "url": "https://example.com/eurco", "industry": "Tech"},
+        ]
+        responses = {
+            "https://example.com/ssabbh": sek_handler,
+            "https://example.com/eurco": eur_handler,
+        }
+        fake_manager = _FakePlaywrightManager(responses)
+
+        async def _no_sleep(_seconds):
+            return None
+
+        with patch.object(scraper_json, "async_playwright", return_value=fake_manager), patch.object(
+            scraper_json.asyncio, "sleep", side_effect=_no_sleep
+        ):
+            results = asyncio.run(
+                scraper_json.scrape_all_stocks(
+                    targets, today_str="2026-12-25", concurrency=2, max_retries=0
+                )
+            )
+
+        by_ticker = {r["Ticker"]: r for r in results}
+        self.assertEqual(by_ticker["SSABBH"]["Reporting Currency"], "SEK")
+        self.assertEqual(by_ticker["SSABBH"]["Liikevaihto"], 100000000.0)
+        self.assertEqual(by_ticker["EURCO"]["Reporting Currency"], "EUR")
         self.assertEqual(scraper_json.parse_price("12,34"), 12.34)
         self.assertEqual(scraper_json.parse_price("1\xa0234,56"), 1234.56)
         self.assertEqual(scraper_json.parse_price(" 49.60 "), 49.6)
@@ -609,8 +684,242 @@ class TestScraperJsonLogic(unittest.TestCase):
         self.assertEqual(len(rescored), 2)
         self.assertEqual(list(rescored["Industry"].unique()), ["Real Estate"])
         self.assertAlmostEqual(rescored["EBIT Margin %"].iloc[0], 20.0)
-        self.assertAlmostEqual(rescored["Earnings Yield %"].iloc[0], 10.0)
+        self.assertAlmostEqual(rescored["Earnings Yield %"].iloc[0], round(100.0 / 12.0, 2))
         self.assertGreater(rescored["Total Value Score"].iloc[0], 50.0)
+
+    def test_get_active_trading_dates_and_holiday_hygiene(self):
+        tickers = [f"T{i:02d}" for i in range(12)]
+        rows = []
+        # Day 1: active baseline
+        for i, t in enumerate(tickers):
+            rows.append(
+                {
+                    "Date": "2026-12-21",
+                    "Ticker": t,
+                    "Industry": "Tech",
+                    "Current Price": 10.0 + i,
+                    "Total Value Score": 60.0 + i,
+                    "Industry Value Score": 60.0,
+                    "Expected Upside": 10.0,
+                    "Risk Spread": 15.0,
+                }
+            )
+        # Partial date (only 2/12 tickers)
+        for i in range(2):
+            rows.append(
+                {
+                    "Date": "2026-12-22",
+                    "Ticker": tickers[i],
+                    "Industry": "Tech",
+                    "Current Price": 99.0,
+                    "Total Value Score": 95.0,
+                    "Industry Value Score": 95.0,
+                    "Expected Upside": 40.0,
+                    "Risk Spread": 5.0,
+                }
+            )
+        # Day 3: active trading day (all prices move)
+        for i, t in enumerate(tickers):
+            rows.append(
+                {
+                    "Date": "2026-12-23",
+                    "Ticker": t,
+                    "Industry": "Tech",
+                    "Current Price": 11.0 + i,
+                    "Total Value Score": 60.0 + (11 - i if i < 2 else i),
+                    "Industry Value Score": 60.0,
+                    "Expected Upside": 10.0,
+                    "Risk Spread": 15.0,
+                }
+            )
+        # Holiday day: 100% identical prices to 2026-12-23
+        for i, t in enumerate(tickers):
+            rows.append(
+                {
+                    "Date": "2026-12-24",
+                    "Ticker": t,
+                    "Industry": "Tech",
+                    "Current Price": 11.0 + i,
+                    "Total Value Score": 60.0 + (11 - i if i < 2 else i),
+                    "Industry Value Score": 60.0,
+                    "Expected Upside": 10.0,
+                    "Risk Spread": 15.0,
+                }
+            )
+
+        df = pd.DataFrame(rows)
+        self.assertEqual(
+            get_non_partial_dates(df), ["2026-12-21", "2026-12-23", "2026-12-24"]
+        )
+        self.assertEqual(get_active_trading_dates(df), ["2026-12-21", "2026-12-23"])
+
+        outputs = scraper_json.build_dashboard_outputs(df, "2026-12-24")
+        self.assertEqual(
+            outputs["historical_export"]["dates"], ["2026-12-21", "2026-12-23"]
+        )
+        today_df = outputs["today_df"].set_index("Ticker")
+        # Only 1 active transition (21 -> 23), not 2 (holiday 24 excluded)
+        self.assertEqual(today_df.loc["T00", "Price ↑"], 1)
+        # 1D Rank Change on holiday uses active comparison 2026-12-23 vs 2026-12-21
+        self.assertEqual(today_df.loc["T00", "Rank Change Value"], 11)
+
+    def test_build_snapshot_export_and_ratings_updated_date(self):
+        from unittest.mock import MagicMock
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            xlsx_path = tmp / "Manual_Analyst_Ratings.xlsx"
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.append(["Ticker", "Buy", "Hold", "Sell", "Worst Case", "Probable Case", "Best Case"])
+            ws.append(["NOKIA", 5, 2, 0, -5.0, 15.0, 35.0])
+            ws.append(["UNCOV", 0, 0, 0, np.nan, np.nan, np.nan])
+            wb.save(xlsx_path)
+
+            # Live workbook reads non-empty YYYY-MM-DD modified timestamp
+            live_modified = scraper_json.get_ratings_updated_date(xlsx_path)
+            self.assertRegex(live_modified or "", r"^\d{4}-\d{2}-\d{2}$")
+
+            fake_wb = MagicMock()
+            fake_wb.properties.modified = datetime(2026, 11, 19, 21, 49, 47)
+            with patch.object(scraper_json.openpyxl, "load_workbook", return_value=fake_wb):
+                self.assertEqual(
+                    scraper_json.get_ratings_updated_date(xlsx_path), "2026-11-19"
+                )
+
+            scraped = pd.DataFrame(
+                [
+                    {"Ticker": "NOKIA", "Date": "2026-12-25", "Reporting Currency": "EUR"},
+                    {"Ticker": "UNCOV", "Date": "2026-12-25", "Reporting Currency": "SEK"},
+                ]
+            )
+            merged = scraper_json.merge_manual_ratings(scraped, xlsx_path)
+            self.assertTrue(pd.api.types.is_float_dtype(merged["Analyst Rating"]))
+            self.assertTrue(
+                pd.isna(merged.loc[merged["Ticker"] == "UNCOV", "Analyst Rating"].iloc[0])
+            )
+
+            today_df = pd.DataFrame(
+                [
+                    {
+                        "Ticker": "SSABBH",
+                        "Date": "2026-12-25",
+                        "Industry": "Industrial",
+                        "Reporting Currency": "SEK",
+                        "Current Price": 8.671234,
+                        "Liikevaihto": 103500000.0,
+                        "EBIT": np.nan,
+                        "Current Rank": 1.0,
+                        "Previous Rank": 2.0,
+                        "Rank Change": "↑ 1",
+                        "Rank Change Value": 1,
+                        "7-Day Rank Change": "-",
+                        "7-Day Rank Change Value": 0,
+                        "Analyst Rating": 4.0,
+                        "Total Analysts": 20.0,
+                        "Buy": 12.0,
+                        "Hold": 6.0,
+                        "Sell": 2.0,
+                        "Osinko/osake": 2.6,
+                        "Omistajia Nordnetissä*": 17005.0,
+                        "⭐ Composite Score": 72.345,
+                    },
+                    {
+                        "Ticker": "NOKIA",
+                        "Date": "2026-12-25",
+                        "Industry": "Tech",
+                        "Reporting Currency": "EUR",
+                        "Current Price": 4.5,
+                        "Current Rank": 2.0,
+                        "Previous Rank": 1.0,
+                        "Rank Change": "↓ 1",
+                        "Rank Change Value": -1,
+                        "7-Day Rank Change": "-",
+                        "7-Day Rank Change Value": 0,
+                        "Analyst Rating": 3.5,
+                        "Total Analysts": 10.0,
+                        "Buy": 5.0,
+                        "Hold": 3.0,
+                        "Sell": 2.0,
+                        "Osinko/osake": 0.14,
+                        "Omistajia Nordnetissä*": 200000.0,
+                        "⭐ Composite Score": 60.12,
+                    },
+                ]
+            )
+            snapshot = scraper_json.build_snapshot_export(
+                today_df, "2026-12-25", ratings_updated="2026-11-19"
+            )
+            self.assertEqual(snapshot["date"], "2026-12-25")
+            self.assertEqual(snapshot["ratings_updated"], "2026-11-19")
+            self.assertEqual(len(snapshot["stocks"]), 2)
+
+            ssabbh = snapshot["stocks"][0]
+            nokia = snapshot["stocks"][1]
+            for dropped_key in (
+                "Date",
+                "Previous Rank",
+                "Analyst Rating",
+                "Rank Change",
+                "7-Day Rank Change",
+            ):
+                self.assertNotIn(dropped_key, ssabbh)
+            for kept_key in (
+                "Total Analysts",
+                "Buy",
+                "Hold",
+                "Sell",
+                "Osinko/osake",
+                "Omistajia Nordnetissä*",
+                "Rank Change Value",
+                "7-Day Rank Change Value",
+            ):
+                self.assertIn(kept_key, ssabbh)
+            self.assertEqual(ssabbh["Reporting Currency"], "SEK")
+            self.assertNotIn("Reporting Currency", nokia)
+            self.assertEqual(ssabbh["Current Price"], 8.6712)
+            self.assertEqual(ssabbh["⭐ Composite Score"], 72.3)
+            self.assertIsNone(ssabbh["EBIT"])
+            json.dumps(snapshot, allow_nan=False)
+
+    def test_rescore_historical_dataframe_remaps_and_purges_partial(self):
+        rows = []
+        tickers = ["FIA1S", "ALMA", "T3", "T4"]
+        for d in ("2026-08-28", "2026-08-30", "2026-08-31"):
+            for t in tickers:
+                rows.append(
+                    {
+                        "Date": d,
+                        "Ticker": t,
+                        "Industry": "Energy" if t == "FIA1S" else "Industrial",
+                        "Current Price": 10.0,
+                        "P/E": 12.0,
+                    }
+                )
+        # 1-row partial scrape (25% < 50% of 4)
+        rows.append(
+            {
+                "Date": "2026-08-29",
+                "Ticker": "T3",
+                "Industry": "Tech",
+                "Current Price": 10.0,
+                "P/E": 12.0,
+            }
+        )
+
+        rescored = scraper_json.rescore_historical_dataframe(
+            pd.DataFrame(rows),
+            target_industries={"FIA1S": "Industrial", "ALMA": "Consumer"},
+        )
+        self.assertNotIn("2026-08-29", set(rescored["Date"]))
+        self.assertEqual(
+            set(rescored.loc[rescored["Ticker"] == "FIA1S", "Industry"]),
+            {"Industrial"},
+        )
+        self.assertEqual(
+            set(rescored.loc[rescored["Ticker"] == "ALMA", "Industry"]),
+            {"Consumer"},
+        )
 
 
 if __name__ == "__main__":

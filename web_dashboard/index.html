@@ -444,10 +444,11 @@
             <div class="glossary-pillar">
               <strong class="glossary-pillar__title">Fundamental Value Score</strong>
               <p class="glossary-pillar__desc">
-                Percentile ranks across P/E (15%, floored at 8), P/S (15%), P/B
-                (12%), PEG (8%), Earnings Yield % (15%), EBIT Margin % (15%),
-                Div. Yield (5%), and Bayesian Analyst Rating (15%), scaled by a
-                gentle <code>0.80–1.00×</code> completeness factor.
+                Percentile ranks across unified TTM Earnings Yield % (22%,
+                capped at 12.5%), P/S (16%), P/B (14%), optional PEG (6%), EBIT
+                Margin % (18%, exempt for Finance &amp; Real Estate), Div. Yield
+                (8%, capped at 12%), and Bayesian Analyst Rating (16%), scaled
+                by a <code>0.80–1.00×</code> core completeness factor.
               </p>
             </div>
             <div class="glossary-pillar">
@@ -455,8 +456,8 @@
               <p class="glossary-pillar__desc">
                 Upside uses <code>(Worst + 4 × Probable + Best) / 6</code> (or
                 Probable Case alone). Momentum blends positive consecutive
-                changes in Price and Composite Score over the last 20 trading
-                transitions.
+                changes in Price and Composite Score over the last 20 active
+                trading sessions (market-closed holidays excluded).
               </p>
             </div>
           </div>

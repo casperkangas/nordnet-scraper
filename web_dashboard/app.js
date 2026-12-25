@@ -1,6 +1,7 @@
 let masterData = [];
 let currentFilteredData = [];
 let historicalData = { dates: [], tickers: {} };
+let ratingsUpdatedDate = null;
 let currentSortKey = "⭐ Composite Score";
 let isAscending = false;
 let chartInstance = null;
@@ -109,11 +110,11 @@ const METRIC_META = {
   },
   "Rank Change": {
     label: "1D Δ",
-    desc: "Rank change versus the previous scraped date.",
+    desc: "Rank change versus the previous active trading date.",
   },
   "7-Day Rank Change": {
     label: "7D Δ",
-    desc: "Rank change versus the closest scrape at least 7 calendar days ago.",
+    desc: "Rank change versus the closest active trading date at least 7 calendar days ago.",
   },
   Ticker: {
     label: "Ticker",
@@ -134,12 +135,12 @@ const METRIC_META = {
   },
   "Total Value Score": {
     label: "Value Score",
-    desc: "Market-wide fundamental percentile score across valuation, profitability, dividend yield, and analyst sentiment.",
-    formula: "Raw percentile × (0.80 + 0.20 × completeness)",
+    desc: "Market-wide fundamental percentile score across TTM earnings yield, P/S, P/B, optional PEG, EBIT margin (excl. Finance/Real Estate), dividend yield, and analyst sentiment.",
+    formula: "Raw percentile × (0.80 + 0.20 × core completeness)",
   },
   "Industry Value Score": {
     label: "Sector Value",
-    desc: "Peer-relative fundamental percentile score computed strictly within each stock's sector (requires ≥2 sector peers per metric).",
+    desc: "Peer-relative fundamental percentile score computed strictly within each stock's sector (requires ≥4 sector peers per metric).",
   },
   "Expected Upside": {
     label: "Exp. Upside",
@@ -153,7 +154,7 @@ const METRIC_META = {
   },
   "📈 Momentum Score": {
     label: "Momentum (20d)",
-    desc: "Share of positive consecutive period-over-period transitions in Price (50%) and Composite Score (50%) over the last 20 trading transitions.",
+    desc: "Share of positive consecutive active trading-day transitions in Price (50%) and Composite Score (50%) over the last 20 active sessions.",
   },
   "Adjusted Analyst Rating": {
     label: "Analyst Rating",
@@ -166,37 +167,37 @@ const METRIC_META = {
   },
   Osinkotuotto: {
     label: "Div. Yield",
-    desc: "Trailing/indicated dividend yield percentage reported on Nordnet.",
+    desc: "Trailing/indicated dividend yield percentage reported on Nordnet (capped at 12.0% in scoring to limit distress-yield distortion).",
   },
   "Osinko/osake": {
     label: "Div / Share",
-    desc: "Annual dividend per share in EUR.",
+    desc: "Annual dividend per share in reporting currency (EUR, or SEK for Swedish dual-listed stocks).",
   },
   Liikevaihto: {
     label: "Revenue",
-    desc: "Annual company revenue (Liikevaihto) formatted in compact EUR.",
+    desc: "Annual company revenue (Liikevaihto) formatted in compact reporting currency (EUR or SEK).",
   },
   EBIT: {
     label: "EBIT",
-    desc: "Operating profit (Earnings Before Interest and Taxes) in compact EUR.",
+    desc: "Operating profit (Earnings Before Interest and Taxes) in compact reporting currency (EUR or SEK).",
   },
   "EBIT Margin %": {
     label: "EBIT Margin",
-    desc: "Operating profit margin measuring scale-independent profitability.",
+    desc: "Operating profit margin measuring scale-independent profitability (excluded from scoring for Finance & Real Estate, where IFRS EBIT is non-comparable).",
     formula: "(EBIT / Revenue) × 100",
   },
   EPS: {
     label: "EPS",
-    desc: "Earnings per share in EUR.",
+    desc: "Earnings per share in reporting currency (EUR, or SEK for Swedish dual-listed stocks).",
   },
   "Earnings Yield %": {
     label: "Earnings Yield",
-    desc: "Earnings per share relative to share price, removing share-price scale bias.",
-    formula: "(EPS / Current Price) × 100",
+    desc: "Unified trailing earnings yield using live TTM 100/P/E (capped at 12.5% in scoring), falling back to EUR FY EPS/Price when P/E is unavailable.",
+    formula: "100 / P/E (TTM primary) · capped at 12.5%",
   },
   "P/E": {
     label: "P/E",
-    desc: "Price-to-Earnings ratio (floored at 8.0 in scoring to avoid deep value traps; negative values excluded).",
+    desc: "Price-to-Earnings ratio (shown for reference; scored via unified TTM Earnings Yield % with a P/E ≥ 8.0 floor / 12.5% cap).",
   },
   "P/S": {
     label: "P/S",
@@ -208,7 +209,7 @@ const METRIC_META = {
   },
   PEG: {
     label: "PEG",
-    desc: "Price/Earnings-to-Growth ratio (8% weight; sparse across OMXH small caps).",
+    desc: "Price/Earnings-to-Growth ratio (6% optional weight; excluded from completeness penalty so sparse small-cap coverage is not penalized).",
   },
   Buy: {
     label: "Buy",
@@ -252,7 +253,7 @@ const METRIC_META = {
   },
   "Data Completeness %": {
     label: "Data Coverage",
-    desc: "Share of Value Score weight populated by non-missing metrics (drives gentle 0.80–1.00× completeness factor).",
+    desc: "Share of core applicable Value Score weight populated by non-missing metrics (excludes optional PEG and N/A sector metrics; drives gentle 0.80–1.00× factor).",
   },
   "Omistajia Nordnetissä*": {
     label: "Nordnet Owners",
@@ -276,6 +277,7 @@ const hiddenForever = [
   "Omistajia Nordnetissä*",
   "Osinko/osake",
   "Previous Rank",
+  "Reporting Currency",
 ];
 
 const defaultHidden = [
@@ -381,14 +383,24 @@ function escapeHtml(value) {
     .replaceAll("'", "&#39;");
 }
 
-// --- NUMBER FORMATTERS ---
-function formatCompactEur(val) {
+// --- NUMBER & DELTA FORMATTERS ---
+function formatRankDelta(delta) {
+  if (typeof delta !== "number" || Number.isNaN(delta) || delta === 0) {
+    return "-";
+  }
+  return delta > 0 ? `↑ ${Math.round(delta)}` : `↓ ${Math.round(Math.abs(delta))}`;
+}
+
+function formatCompactCurrency(val, currency = "EUR") {
   const abs = Math.abs(val);
   const sign = val < 0 ? "-" : "";
-  if (abs >= 1e9) return `${sign}€${(abs / 1e9).toFixed(2)}B`;
-  if (abs >= 1e6) return `${sign}€${(abs / 1e6).toFixed(1)}M`;
-  if (abs >= 1e3) return `${sign}€${(abs / 1e3).toFixed(0)}K`;
-  return `${sign}€${abs.toFixed(0)}`;
+  const isEur = !currency || currency === "EUR";
+  const prefix = isEur ? `${sign}€` : sign;
+  const suffix = isEur ? "" : ` ${currency}`;
+  if (abs >= 1e9) return `${prefix}${(abs / 1e9).toFixed(2)}B${suffix}`;
+  if (abs >= 1e6) return `${prefix}${(abs / 1e6).toFixed(1)}M${suffix}`;
+  if (abs >= 1e3) return `${prefix}${(abs / 1e3).toFixed(0)}K${suffix}`;
+  return `${prefix}${abs.toFixed(0)}${suffix}`;
 }
 
 function formatPrice(val) {
@@ -414,13 +426,20 @@ function computeMedian(values) {
   return sorted[mid];
 }
 
-function formatCellValue(header, value) {
+function formatCellValue(header, value, stock = null) {
   if (value === null || value === undefined) return "-";
   if (typeof value !== "number") return String(value);
   if (Number.isNaN(value)) return "-";
 
+  const reportingCurrency = stock?.["Reporting Currency"] || "EUR";
+
   if (header === "Liikevaihto" || header === "EBIT") {
-    return formatCompactEur(value);
+    return formatCompactCurrency(value, reportingCurrency);
+  }
+  if (header === "EPS") {
+    return reportingCurrency !== "EUR"
+      ? `${value.toFixed(2)} ${reportingCurrency}`
+      : value.toFixed(2);
   }
   if (header === "Current Price") {
     return formatPrice(value);
@@ -466,8 +485,7 @@ function formatCellValue(header, value) {
     header === "P/E" ||
     header === "P/B" ||
     header === "PEG" ||
-    header === "P/S" ||
-    header === "EPS"
+    header === "P/S"
   ) {
     return value.toFixed(2);
   }
@@ -1080,20 +1098,44 @@ async function initDashboard() {
       );
     }
 
-    masterData = await snapRes.json();
+    const snapPayload = await snapRes.json();
     if (histRes && histRes.ok) {
       historicalData = await histRes.json();
     } else {
       console.warn("Historical timeseries unavailable; trend chart will be empty.");
     }
 
-    if (!Array.isArray(masterData) || masterData.length === 0) {
+    const rawStocks = Array.isArray(snapPayload)
+      ? snapPayload
+      : snapPayload?.stocks;
+    if (!Array.isArray(rawStocks) || rawStocks.length === 0) {
       throw new Error("Snapshot dataset is empty.");
     }
 
-    if (masterData[0].Date) {
-      document.getElementById("last-updated-date").textContent =
-        masterData[0].Date;
+    ratingsUpdatedDate = Array.isArray(snapPayload)
+      ? null
+      : (snapPayload?.ratings_updated ?? null);
+    const snapshotDate = Array.isArray(snapPayload)
+      ? rawStocks[0]?.Date
+      : (snapPayload?.date ?? rawStocks[0]?.Date);
+
+    masterData = rawStocks.map((stock) => {
+      const normalized = { ...stock };
+      if (normalized["Rank Change"] === undefined) {
+        normalized["Rank Change"] = formatRankDelta(
+          normalized["Rank Change Value"],
+        );
+      }
+      if (normalized["7-Day Rank Change"] === undefined) {
+        normalized["7-Day Rank Change"] = formatRankDelta(
+          normalized["7-Day Rank Change Value"],
+        );
+      }
+      return normalized;
+    });
+
+    if (snapshotDate) {
+      document.getElementById("last-updated-date").textContent = snapshotDate;
     }
 
     allColumns = Object.keys(masterData[0]).filter(
@@ -1380,7 +1422,7 @@ function renderTable(dataToRender) {
           if (cellValue > 0) classes.push("upside--pos");
           else if (cellValue < 0) classes.push("upside--neg");
         }
-        renderedCell = escapeHtml(formatCellValue(header, cellValue));
+        renderedCell = escapeHtml(formatCellValue(header, cellValue, stock));
       } else if (header === "⭐ Composite Score") {
         classes.push("table-cell--strong");
         if (typeof cellValue === "number" && !Number.isNaN(cellValue)) {
@@ -1396,7 +1438,7 @@ function renderTable(dataToRender) {
           renderedCell = "-";
         }
       } else {
-        renderedCell = escapeHtml(formatCellValue(header, cellValue));
+        renderedCell = escapeHtml(formatCellValue(header, cellValue, stock));
       }
 
       rowsHTML += `<td class="${classes.join(" ")}">${renderedCell}</td>`;

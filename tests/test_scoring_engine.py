@@ -75,16 +75,22 @@ class TestScoringEngine(unittest.TestCase):
             "Ticker": ["FULL", "MISSING"],
             "Industry": ["Tech", "Tech"],
             "Current Price": [10.0, 10.0],
-            "PEG": [1.0, np.nan],
             "P/E": [15.0, 15.0],
-            "EPS": [2.0, np.nan],
+            "P/S": [2.0, 2.0],
+            "P/B": [1.5, np.nan],
+            "Liikevaihto": [100.0, np.nan],
+            "EBIT": [20.0, np.nan],
+            "Osinkotuotto": [4.0, 4.0],
+            "Analyst Rating": [4.0, 4.0],
+            "Total Analysts": [5.0, 5.0],
         }
         df = pd.DataFrame(data)
         result_df = apply_weighted_scoring(df)
 
         comp_full = result_df.loc[result_df["Ticker"] == "FULL", "Data Completeness %"].iloc[0]
         comp_miss = result_df.loc[result_df["Ticker"] == "MISSING", "Data Completeness %"].iloc[0]
-        self.assertGreater(comp_full, comp_miss)
+        self.assertEqual(comp_full, 100.0)
+        self.assertLess(comp_miss, 100.0)
 
         score_full = result_df.loc[result_df["Ticker"] == "FULL", "Total Value Score"].iloc[0]
         score_miss = result_df.loc[result_df["Ticker"] == "MISSING", "Total Value Score"].iloc[0]
@@ -114,27 +120,128 @@ class TestScoringEngine(unittest.TestCase):
             res.loc["MEGA_LOW_MARGIN", "Total Value Score"],
         )
 
-    def test_industry_ranking_requires_at_least_two_peers(self):
+    def test_industry_ranking_requires_at_least_four_peers(self):
         df = pd.DataFrame(
             {
-                "Ticker": ["PH_PEG", "PH_NO_PEG", "TECH_1", "TECH_2"],
-                "Industry": ["Pharma", "Pharma", "Tech", "Tech"],
-                "P/E": [15.0, 15.0, 15.0, 15.0],
-                "P/S": [2.0, 2.0, 2.0, 2.0],
-                "PEG": [1.0, np.nan, 0.8, 2.0],
+                "Ticker": [
+                    "PH_1",
+                    "PH_2",
+                    "PH_3",
+                    "PH_4",
+                    "TECH_1",
+                    "TECH_2",
+                    "TECH_3",
+                    "TECH_4",
+                ],
+                "Industry": ["Pharma"] * 4 + ["Tech"] * 4,
+                "P/E": [15.0] * 8,
+                "P/S": [1.0, 2.0, 3.0, np.nan, 1.0, 2.0, 3.0, 4.0],
             }
         )
         res = apply_weighted_scoring(df).set_index("Ticker")
 
-        # In Pharma, only 1 stock has PEG -> PEG excluded from Pharma industry ranking
+        # In Pharma, only 3 peers have P/S (< 4 required) -> P/S excluded from Pharma industry ranking
         self.assertAlmostEqual(
-            res.loc["PH_PEG", "Industry Value Score"],
-            res.loc["PH_NO_PEG", "Industry Value Score"],
+            res.loc["PH_1", "Industry Value Score"],
+            res.loc["PH_3", "Industry Value Score"],
         )
-        # In Tech, 2 stocks have PEG -> TECH_1 (lower PEG) beats TECH_2
+        # In Tech, 4 peers have P/S -> TECH_1 (lowest P/S) beats TECH_4
         self.assertGreater(
             res.loc["TECH_1", "Industry Value Score"],
-            res.loc["TECH_2", "Industry Value Score"],
+            res.loc["TECH_4", "Industry Value Score"],
+        )
+
+    def test_unified_ttm_earnings_yield_precedence_cap_and_currency_guard(self):
+        df = pd.DataFrame(
+            {
+                "Ticker": [
+                    "TTM_PREF",
+                    "CAP_PE_4",
+                    "CAP_PE_8",
+                    "SEK_TTM",
+                    "SEK_NO_PE",
+                    "EUR_NEG_EPS",
+                ],
+                "Industry": ["Industrial"] * 6,
+                "Reporting Currency": ["EUR", "EUR", "EUR", "SEK", "SEK", "EUR"],
+                "Current Price": [6.8, 10.0, 10.0, 4.0, 4.0, 10.0],
+                "P/E": [13.0, 4.0, 8.0, 10.0, np.nan, np.nan],
+                "EPS": [1.48, 2.50, 1.25, 1.00, 1.00, -0.50],
+            }
+        )
+        res = apply_weighted_scoring(df).set_index("Ticker")
+
+        # P/E > 0 uses live TTM 100 / P/E instead of stale FY EPS / Price
+        self.assertAlmostEqual(res.loc["TTM_PREF", "Earnings Yield %"], round(100.0 / 13.0, 2))
+        self.assertAlmostEqual(res.loc["SEK_TTM", "Earnings Yield %"], 10.0)
+        # Non-EUR stock without P/E must NOT divide SEK EPS by EUR Current Price
+        self.assertTrue(np.isnan(res.loc["SEK_NO_PE", "Earnings Yield %"]))
+        # EUR loss-maker without positive P/E falls back to negative FY EPS / Price
+        self.assertAlmostEqual(res.loc["EUR_NEG_EPS", "Earnings Yield %"], -5.0)
+        # Cap at 12.5% (P/E = 8.0 floor) gives P/E=4 and P/E=8 identical Value Scores
+        self.assertAlmostEqual(
+            res.loc["CAP_PE_4", "Total Value Score"],
+            res.loc["CAP_PE_8", "Total Value Score"],
+        )
+
+    def test_finance_and_real_estate_ebit_margin_fairness(self):
+        df = pd.DataFrame(
+            {
+                "Ticker": ["BANK", "ASSET_MGR", "RE_CO"],
+                "Industry": ["Finance", "Finance", "Real Estate"],
+                "Current Price": [10.0, 10.0, 10.0],
+                "P/E": [12.0, 12.0, 12.0],
+                "P/S": [2.0, 2.0, 2.0],
+                "P/B": [1.0, 1.0, 1.0],
+                "Liikevaihto": [1000.0, 1000.0, 1000.0],
+                "EBIT": [np.nan, 500.0, 600.0],
+                "Osinkotuotto": [5.0, 5.0, 5.0],
+                "Analyst Rating": [4.0, 4.0, 4.0],
+                "Total Analysts": [10.0, 10.0, 10.0],
+            }
+        )
+        res = apply_weighted_scoring(df).set_index("Ticker")
+
+        # Raw EBIT Margin % still computed for display where revenue & EBIT exist
+        self.assertTrue(np.isnan(res.loc["BANK", "EBIT Margin %"]))
+        self.assertAlmostEqual(res.loc["ASSET_MGR", "EBIT Margin %"], 50.0)
+        self.assertAlmostEqual(res.loc["RE_CO", "EBIT Margin %"], 60.0)
+        # Exempt sectors receive 100% core completeness and equal Total Value Score
+        self.assertEqual(res.loc["BANK", "Data Completeness %"], 100.0)
+        self.assertAlmostEqual(
+            res.loc["BANK", "Total Value Score"],
+            res.loc["ASSET_MGR", "Total Value Score"],
+        )
+        self.assertAlmostEqual(
+            res.loc["BANK", "Total Value Score"],
+            res.loc["RE_CO", "Total Value Score"],
+        )
+
+    def test_optional_peg_no_completeness_penalty_and_dividend_cap(self):
+        df = pd.DataFrame(
+            {
+                "Ticker": ["NO_PEG", "DIV_12", "DIV_16"],
+                "Industry": ["Industrial", "Industrial", "Industrial"],
+                "Current Price": [10.0, 10.0, 10.0],
+                "P/E": [12.0, 12.0, 12.0],
+                "P/S": [2.0, 2.0, 2.0],
+                "P/B": [1.0, 1.0, 1.0],
+                "PEG": [np.nan, 1.2, 1.2],
+                "Liikevaihto": [1000.0, 1000.0, 1000.0],
+                "EBIT": [100.0, 100.0, 100.0],
+                "Osinkotuotto": [12.0, 12.0, 16.0],
+                "Analyst Rating": [4.0, 4.0, 4.0],
+                "Total Analysts": [5.0, 5.0, 5.0],
+            }
+        )
+        res = apply_weighted_scoring(df).set_index("Ticker")
+
+        self.assertEqual(res.loc["NO_PEG", "Data Completeness %"], 100.0)
+        self.assertEqual(res.loc["DIV_12", "Data Completeness %"], 100.0)
+        self.assertEqual(res.loc["DIV_16", "Osinkotuotto"], 16.0)
+        self.assertAlmostEqual(
+            res.loc["DIV_12", "Total Value Score"],
+            res.loc["DIV_16", "Total Value Score"],
         )
 
     def test_bayesian_ignores_zero_analyst_stocks_in_prior(self):
