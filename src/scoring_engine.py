@@ -9,12 +9,13 @@ MIN_INDUSTRY_PEERS = 4
 EBIT_MARGIN_EXEMPT_SECTORS = frozenset({"Finance", "Real Estate"})
 
 
-def apply_weighted_scoring(df: pd.DataFrame) -> pd.DataFrame:
+def apply_weighted_scoring(df: pd.DataFrame, verbose: bool = True) -> pd.DataFrame:
     """
     Apply a scale-independent, sector-fair weighted percentile scoring model
     tailored for long-term quality and valuation discipline.
     """
-    print("Calculating weighted Total and Industry percentile scores...")
+    if verbose:
+        print("Calculating weighted Total and Industry percentile scores...")
     df = df.copy()
 
     numeric_columns = [

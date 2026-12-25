@@ -921,6 +921,293 @@ class TestScraperJsonLogic(unittest.TestCase):
             {"Consumer"},
         )
 
+    def test_get_today_str_load_targets_errors_and_validate_zero_expected(self):
+        today = scraper_json.get_today_str()
+        self.assertRegex(today, r"^\d{4}-\d{2}-\d{2}$")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            self.assertEqual(scraper_json.load_targets(root), [])
+            (root / "targets_tech.txt").write_text("BAD_LINE_NO_COMMA\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                scraper_json.load_targets(root)
+
+        with self.assertRaises(RuntimeError):
+            scraper_json.validate_scrape_results([], expected_count=0)
+
+    def test_scrape_resilience_preserves_richer_attempt_retries_zero_metrics_and_handles_http_errors(self):
+        attempts = {"PRESERVE": 0, "ZERO_METRIC": 0, "NOT_FOUND": 0, "SERVER_ERR": 0}
+        created_pages = []
+
+        async def preserve_richer():
+            attempts["PRESERVE"] += 1
+            if attempts["PRESERVE"] == 1:
+                # 1st attempt has price AND 0 metrics -> triggers retry, has score (1, 0)
+                return {"price_texts": ["10,50"], "aria_labels": []}
+            if attempts["PRESERVE"] == 2:
+                # 2nd attempt fails price (score (0, 2) < (1, 0)) -> must NOT clobber 1st attempt unless even better
+                return {"price_texts": [], "aria_labels": ["P/E: 12,0", "EPS: 1,0"]}
+            # 3rd attempt has full data (score (1, 2))
+            return {"price_texts": ["10,50"], "aria_labels": ["P/E: 12,0", "EPS: 1,0"]}
+
+        async def zero_then_weaker():
+            attempts["ZERO_METRIC"] += 1
+            if attempts["ZERO_METRIC"] == 1:
+                return {"price_texts": ["22,00"], "aria_labels": ["P/E: 15,0"]}
+            return {"price_texts": [], "aria_labels": []}
+
+        async def not_found():
+            attempts["NOT_FOUND"] += 1
+            return {"status": 404, "price_texts": [], "aria_labels": []}
+
+        async def server_err():
+            attempts["SERVER_ERR"] += 1
+            if attempts["SERVER_ERR"] == 1:
+                return {"status": 503, "price_texts": [], "aria_labels": []}
+            return {"status": 200, "price_texts": ["9,90"], "aria_labels": ["P/E: 11,0"]}
+
+        targets = [
+            {"ticker": "PRESERVE", "url": "https://example.com/preserve", "industry": "Tech"},
+            {"ticker": "NOT_FOUND", "url": "https://example.com/404", "industry": "Tech"},
+            {"ticker": "SERVER_ERR", "url": "https://example.com/503", "industry": "Tech"},
+        ]
+        responses = {
+            "https://example.com/preserve": preserve_richer,
+            "https://example.com/404": not_found,
+            "https://example.com/503": server_err,
+        }
+
+        class _TrackingContext(_FakeContext):
+            async def new_page(self):
+                page = await super().new_page()
+                created_pages.append(page)
+                return page
+
+        fake_manager = _FakePlaywrightManager(responses)
+        fake_manager.chromium.browser.context = _TrackingContext(responses)
+
+        async def _no_sleep(_seconds):
+            return None
+
+        with patch.object(scraper_json, "async_playwright", return_value=fake_manager), patch.object(
+            scraper_json.asyncio, "sleep", side_effect=_no_sleep
+        ):
+            results = asyncio.run(
+                scraper_json.scrape_all_stocks(
+                    targets, today_str="2026-12-25", concurrency=1, max_retries=2
+                )
+            )
+
+        by_ticker = {r["Ticker"]: r for r in results}
+        # 404 stopped on attempt 1 with no retries and omitted from results
+        self.assertEqual(attempts["NOT_FOUND"], 1)
+        self.assertNotIn("NOT_FOUND", by_ticker)
+        # 0-metric initial attempt retried and recovered full data
+        self.assertEqual(attempts["PRESERVE"], 3)
+        self.assertEqual(by_ticker["PRESERVE"]["P/E"], 12.0)
+        # 503 retried once and recovered
+        self.assertEqual(attempts["SERVER_ERR"], 2)
+        self.assertEqual(by_ticker["SERVER_ERR"]["Current Price"], 9.9)
+
+        # Explicitly test score (1, 0) preserved over subsequent failed/null-price retry
+        p_attempts = {"R": 0}
+
+        async def price_first_then_null():
+            p_attempts["R"] += 1
+            if p_attempts["R"] == 1:
+                return {"price_texts": ["15,00"], "aria_labels": []}
+            return {"price_texts": [], "aria_labels": ["P/E: 10,0"]}
+
+        mgr2 = _FakePlaywrightManager({"https://example.com/r": price_first_then_null})
+        with patch.object(scraper_json, "async_playwright", return_value=mgr2), patch.object(
+            scraper_json.asyncio, "sleep", side_effect=_no_sleep
+        ):
+            res2 = asyncio.run(
+                scraper_json.scrape_all_stocks(
+                    [{"ticker": "R", "url": "https://example.com/r", "industry": "Tech"}],
+                    today_str="2026-12-25",
+                    concurrency=1,
+                    max_retries=1,
+                )
+            )
+        self.assertEqual(res2[0]["Current Price"], 15.0)
+
+    def test_load_master_history_legacy_and_missing_and_merge_missing_excel(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            missing_master = tmp / "missing.jsonl"
+            legacy_json = tmp / "legacy.json"
+            self.assertIsNone(
+                scraper_json.load_master_history(missing_master, tmp / "nope.json")
+            )
+
+            pd.DataFrame(
+                [{"Date": "2026-12-24", "Ticker": "TOIVO", "Industry": "Real_estate"}]
+            ).to_json(legacy_json, orient="records")
+            loaded = scraper_json.load_master_history(missing_master, legacy_json)
+            self.assertEqual(loaded["Industry"].iloc[0], "Real Estate")
+            self.assertEqual(loaded["Date"].iloc[0], "2026-12-24")
+
+            base = pd.DataFrame([{"Ticker": "NOKIA", "Current Price": 5.0}])
+            merged = scraper_json.merge_manual_ratings(base, tmp / "no_ratings.xlsx")
+            self.assertEqual(list(merged["Ticker"]), ["NOKIA"])
+
+    def test_atomic_write_text_append_run_log_and_step_summary(self):
+        import os
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            target = tmp / "sub" / "data.json"
+            scraper_json._atomic_write_text(target, '{"ok":1}')
+            self.assertEqual(target.read_text(encoding="utf-8"), '{"ok":1}')
+            self.assertEqual(list(target.parent.glob("*.tmp")), [])
+
+            with patch.object(scraper_json.os, "replace", side_effect=OSError("disk full")):
+                with self.assertRaises(OSError):
+                    scraper_json._atomic_write_text(target, '{"bad":2}')
+            # Original content preserved and temp file cleaned up
+            self.assertEqual(target.read_text(encoding="utf-8"), '{"ok":1}')
+            self.assertEqual(list(target.parent.glob("*.tmp")), [])
+
+            log_path = tmp / "scraper_log.txt"
+            scraper_json.append_run_log(118, 125.45, log_path=log_path)
+            log_text = log_path.read_text(encoding="utf-8")
+            self.assertIn("Scraped 118 stocks | Time: 2m 5.45s", log_text)
+
+            outputs = {
+                "snapshot_export": {
+                    "date": "2026-12-25",
+                    "ratings_updated": "2026-11-19",
+                    "stocks": [],
+                },
+                "historical_export": {"dates": ["2026-12-22", "2026-12-23"], "tickers": {}},
+                "today_df": pd.DataFrame(
+                    [
+                        {
+                            "Current Rank": 1,
+                            "Rank Change": "↑ 3",
+                            "Rank Change Value": 3,
+                            "Ticker": "RELAIS",
+                            "Industry": "Consumer",
+                            "Current Price": 10.05,
+                            "⭐ Composite Score": 85.5,
+                            "Total Value Score": 70.4,
+                            "Expected Upside": 49.0,
+                            "Reporting Currency": "EUR",
+                        },
+                        {
+                            "Current Rank": 2,
+                            "Rank Change": "↓ 1",
+                            "Rank Change Value": -1,
+                            "Ticker": "SSABBH",
+                            "Industry": "Industrial",
+                            "Current Price": 8.67,
+                            "⭐ Composite Score": 59.2,
+                            "Total Value Score": 58.8,
+                            "Expected Upside": 21.9,
+                            "Reporting Currency": "SEK",
+                        },
+                    ]
+                ),
+            }
+            md = scraper_json.build_run_summary_markdown(
+                outputs, elapsed_seconds=42.1, scraped_count=2, expected_count=2
+            )
+            self.assertIn("Nordnet Daily Quantitative Digest — 2026-12-25", md)
+            self.assertIn("Stale (36d old)", md)
+            self.assertIn("**RELAIS**", md)
+            self.assertIn("SSABBH (SEK)", md)
+
+            with patch.dict(os.environ, {}, clear=True):
+                self.assertFalse(scraper_json.write_github_step_summary(md))
+
+            summary_file = tmp / "step_summary.md"
+            with patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(summary_file)}):
+                self.assertTrue(scraper_json.write_github_step_summary(md))
+            self.assertIn("Top 5 Stocks", summary_file.read_text(encoding="utf-8"))
+
+    def test_run_pipeline_modes_parse_args_and_main(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            (tmp / "targets_tech.txt").write_text(
+                "ALPHA,https://www.nordnet.fi/osakkeet/kurssit/alpha-xhel\n",
+                encoding="utf-8",
+            )
+            data_dir = tmp / "data"
+            web_dir = tmp / "web_dashboard" / "data"
+            master_path = data_dir / "Stock_Analysis_Master.jsonl"
+            missing_legacy = web_dir / "Stock_Analysis_Master.json"
+            excel_path = tmp / "Manual_Analyst_Ratings.xlsx"
+            log_path = tmp / "scraper_log.txt"
+
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.append(["Ticker", "Buy", "Hold", "Sell", "Worst Case", "Probable Case", "Best Case"])
+            ws.append(["ALPHA", 3, 1, 0, -5.0, 20.0, 40.0])
+            wb.save(excel_path)
+
+            args = scraper_json.parse_args(
+                ["--recompute-only", "--concurrency", "4", "--date", "2026-12-25"]
+            )
+            self.assertTrue(args.recompute_only)
+            self.assertFalse(args.rescore_history)
+            self.assertEqual(args.concurrency, 4)
+            self.assertEqual(args.target_date, "2026-12-25")
+
+            with patch.object(scraper_json, "PROJECT_ROOT", tmp), patch.object(
+                scraper_json, "DATA_DIR", data_dir
+            ), patch.object(scraper_json, "WEB_DATA_DIR", web_dir), patch.object(
+                scraper_json, "MASTER_JSONL_PATH", master_path
+            ), patch.object(
+                scraper_json, "LEGACY_MASTER_JSON_PATH", missing_legacy
+            ), patch.object(
+                scraper_json, "MANUAL_RATINGS_PATH", excel_path
+            ), patch.object(
+                scraper_json, "LOG_PATH", log_path
+            ):
+                # Missing master raises FileNotFoundError
+                with self.assertRaises(FileNotFoundError):
+                    scraper_json.run_pipeline(recompute_only=True)
+                with self.assertRaises(FileNotFoundError):
+                    scraper_json.run_pipeline(rescore_history=True)
+
+                # Mode 1: Live scrape (mocked async scrape)
+                fake_records = [
+                    {
+                        "Ticker": "ALPHA",
+                        "Date": "2026-12-24",
+                        "Industry": "Tech",
+                        "Reporting Currency": "EUR",
+                        "Current Price": 12.0,
+                        "P/E": 15.0,
+                        "P/S": 2.0,
+                        "P/B": 1.5,
+                        "Liikevaihto": 100.0,
+                        "EBIT": 15.0,
+                        "Osinkotuotto": 4.0,
+                    }
+                ]
+                with patch.object(
+                    scraper_json, "scrape_all_stocks", return_value=fake_records
+                ):
+                    live_out = scraper_json.run_pipeline(target_date="2026-12-24")
+                self.assertEqual(len(live_out["today_df"]), 1)
+                self.assertTrue(master_path.exists())
+                self.assertTrue(log_path.exists())
+                self.assertTrue((web_dir / "web_today_snapshot.json").exists())
+
+                # Mode 2: Recompute-only
+                recomp_out = scraper_json.run_pipeline(recompute_only=True)
+                self.assertEqual(recomp_out["snapshot_export"]["date"], "2026-12-24")
+
+                # Mode 3: Rescore-history & CLI main dispatch
+                with patch("sys.argv", ["scraper_json.py", "--rescore-history"]):
+                    scraper_json.main()
+                snap = json.loads(
+                    (web_dir / "web_today_snapshot.json").read_text(encoding="utf-8")
+                )
+                self.assertEqual(snap["stocks"][0]["Ticker"], "ALPHA")
+
 
 if __name__ == "__main__":
     unittest.main()

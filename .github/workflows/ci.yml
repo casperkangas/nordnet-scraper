@@ -39,8 +39,8 @@ jobs:
       - name: Run unit tests
         run: pytest -v
 
-      - name: Validate target lists & manual ratings
-        run: python src/validate_data.py
+      - name: Validate target lists, manual ratings & datasets
+        run: python src/validate_data.py --check-history
 
       - name: Check dashboard JavaScript syntax
         run: node --check web_dashboard/app.js

@@ -67,6 +67,8 @@ playwright install chromium
 
   ```bash
   python src/validate_data.py
+  # Also validate master JSONL history and dashboard JSON exports:
+  python src/validate_data.py --check-history
   ```
 
 - **Run test suite:**
@@ -107,6 +109,6 @@ playwright install chromium
 
 ## GitHub Actions Workflows
 
-- **`Daily Nordnet Scraper`** (`.github/workflows/automate_scraper.yml`): Runs weekdays at `17:00 UTC` (`19:00 EET` / `20:00 EEST`), validates targets/ratings, executes the scraper, and commits updated `data/Stock_Analysis_Master.jsonl` and `web_dashboard/data/*.json` back to `main`.
+- **`Daily Nordnet Scraper`** (`.github/workflows/automate_scraper.yml`): Runs weekdays at `17:00 UTC` (`19:00 EET` / `20:00 EEST`), caches Playwright Chromium, validates targets/ratings, executes the scraper, verifies exported JSON/history (`--check-history`), writes a Markdown digest to `$GITHUB_STEP_SUMMARY`, and commits updated `data/Stock_Analysis_Master.jsonl` and `web_dashboard/data/*.json` back to `main`.
 - **`Deploy Dashboard to GitHub Pages`** (`.github/workflows/deploy_pages.yml`): Publishes `web_dashboard/` whenever the daily scraper succeeds, when `web_dashboard/**` is pushed to `main`, or on manual dispatch.
-- **`CI Checks`** (`.github/workflows/ci.yml`): Runs `pytest -v`, `python src/validate_data.py`, and `node --check web_dashboard/app.js` on pushes and pull requests.
+- **`CI Checks`** (`.github/workflows/ci.yml`): Runs `pytest -v`, `python src/validate_data.py --check-history`, and `node --check web_dashboard/app.js` on pushes and pull requests.

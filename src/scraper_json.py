@@ -3,8 +3,10 @@ import asyncio
 from datetime import datetime, timedelta
 import json
 import math
+import os
 from pathlib import Path
 import re
+import tempfile
 import time
 from zoneinfo import ZoneInfo
 
@@ -17,7 +19,6 @@ from scoring_engine import apply_weighted_scoring
 from scraper_utils import (
     _calc_composite_for_group,
     assign_daily_ranks,
-    build_rankings_by_date,
     calculate_direction_counts,
     calculate_momentum_score,
     format_rank_change,
@@ -105,6 +106,45 @@ DERIVED_SCORE_COLUMNS = [
     "Data Completeness %",
     "⭐ Composite Score",
 ]
+
+
+class PermanentScrapeError(RuntimeError):
+    """Non-retryable HTTP scrape error such as 404 or 410."""
+
+
+def _atomic_write_text(path: Path, content: str) -> None:
+    """Write UTF-8 text atomically via a temporary sibling file and os.replace."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as handle:
+            tmp_path = handle.name
+            handle.write(content)
+            handle.flush()
+        os.replace(tmp_path, path)
+    except Exception:
+        if tmp_path is not None and os.path.exists(tmp_path):
+            os.unlink(tmp_path)
+        raise
+
+
+def _record_completeness_score(record: dict) -> tuple[int, int]:
+    """Score a scraped stock record by (has_price, populated_metric_count)."""
+    price = record.get("Current Price")
+    has_price = 1 if price is not None and not pd.isna(price) else 0
+    metric_count = sum(
+        1
+        for metric in METRICS_TO_KEEP
+        if record.get(metric) is not None and not pd.isna(record.get(metric))
+    )
+    return has_price, metric_count
 
 
 def get_today_str() -> str:
@@ -249,8 +289,14 @@ async def scrape_stock_on_page(page, target: dict, today_str: str) -> dict:
     url = target["url"]
 
     response = await page.goto(url, wait_until="domcontentloaded", timeout=30000)
-    if response is not None and getattr(response, "status", None) == 429:
-        raise RuntimeError(f"HTTP 429 rate limited for {ticker}")
+    if response is not None:
+        status = getattr(response, "status", None)
+        if status in (404, 410):
+            raise PermanentScrapeError(f"HTTP {status} not found for {ticker} ({url})")
+        if status == 429:
+            raise RuntimeError(f"HTTP 429 rate limited for {ticker}")
+        if status is not None and status >= 500:
+            raise RuntimeError(f"HTTP {status} server error for {ticker}")
 
     price_locator = page.locator("span[class*='typography-title2'][class*='font-extrabold']")
     price_timed_out = False
@@ -349,6 +395,7 @@ async def scrape_all_stocks(
                             ticker = target["ticker"]
                             last_error = None
                             best_record = None
+                            best_score = (-1, -1)
                             try:
                                 for attempt in range(max_retries + 1):
                                     try:
@@ -360,11 +407,18 @@ async def scrape_all_stocks(
                                         else:
                                             print(f"Scraping data for: {ticker}...")
                                         record = await scrape_stock_on_page(page, target, today_str)
-                                        best_record = record
-                                        if record.get("Current Price") is not None:
+                                        score = _record_completeness_score(record)
+                                        if score > best_score:
+                                            best_record = record
+                                            best_score = score
+                                        if score[0] == 1 and score[1] > 0:
                                             break
                                         if attempt < max_retries:
                                             await asyncio.sleep(2.0 * (attempt + 1))
+                                    except PermanentScrapeError as exc:
+                                        last_error = exc
+                                        print(f"Skipping {ticker} after permanent HTTP error: {exc}")
+                                        break
                                     except Exception as exc:
                                         last_error = exc
                                         if attempt < max_retries:
@@ -468,11 +522,11 @@ def save_master_history(
     master_path: Path = MASTER_JSONL_PATH,
 ) -> None:
     """Persist the master history database as compact sorted JSONL with YYYY-MM-DD dates."""
-    master_path.parent.mkdir(parents=True, exist_ok=True)
     out = df.copy()
     out["Date"] = pd.to_datetime(out["Date"]).dt.strftime("%Y-%m-%d")
     out = out.sort_values(["Date", "Ticker"], kind="mergesort").reset_index(drop=True)
-    out.to_json(master_path, orient="records", lines=True, force_ascii=False)
+    jsonl_content = out.to_json(orient="records", lines=True, force_ascii=False)
+    _atomic_write_text(master_path, jsonl_content)
 
 
 def build_snapshot_export(
@@ -556,7 +610,19 @@ def build_dashboard_outputs(
             else (past_active_dates[-1] if past_active_dates else None)
         )
 
-    rankings_by_date = build_rankings_by_date(active_df)
+    ranked_active_df = active_df.copy()
+    ranked_active_df["Rank"] = assign_daily_ranks(ranked_active_df)
+
+    rankings_by_date: dict[str, dict[str, int]] = {}
+    for run_date, day_group in ranked_active_df.groupby("Date", sort=False):
+        valid_ranks = day_group["Rank"].dropna()
+        rankings_by_date[str(run_date)] = {
+            ticker: int(rank)
+            for ticker, rank in zip(
+                day_group.loc[valid_ranks.index, "Ticker"],
+                valid_ranks,
+            )
+        }
     previous_ranks = rankings_by_date.get(last_date, {}) if last_date else {}
 
     print(
@@ -635,19 +701,34 @@ def build_dashboard_outputs(
             return None
         return int(num)
 
-    ranked_history_df = active_df.copy()
-    ranked_history_df["Rank"] = assign_daily_ranks(ranked_history_df)
-
-    export_source = ranked_history_df[ranked_history_df["Ticker"].isin(active_tickers)].copy()
+    export_source = ranked_active_df[ranked_active_df["Ticker"].isin(active_tickers)].copy()
     if "Current Price" in export_source.columns:
         export_source = export_source.dropna(subset=["Current Price"])
 
     sorted_dates = sorted(str(d) for d in export_source["Date"].dropna().unique())
     date_to_idx = {run_date: idx for idx, run_date in enumerate(sorted_dates)}
 
+    if not export_source.empty:
+        export_source = export_source.sort_values(["Ticker", "Date"], kind="mergesort")
+        grouped_history = {
+            str(ticker): grp
+            for ticker, grp in export_source.groupby("Ticker", sort=False)
+        }
+    else:
+        grouped_history = {}
+
     tickers_payload: dict[str, dict] = {}
     for ticker in sorted(active_tickers):
-        ticker_history = export_source[export_source["Ticker"] == ticker].sort_values(by="Date")
+        ticker_history = grouped_history.get(ticker)
+        if ticker_history is None or ticker_history.empty:
+            tickers_payload[ticker] = {
+                "idx": [],
+                "price": [],
+                "composite": [],
+                "value": [],
+                "rank": [],
+            }
+            continue
         tickers_payload[ticker] = {
             "idx": [date_to_idx[d] for d in ticker_history["Date"]],
             "price": (
@@ -682,9 +763,8 @@ def build_dashboard_outputs(
 
 
 def export_web_assets(outputs: dict, web_data_dir: Path = WEB_DATA_DIR) -> None:
-    """Write static JSON dashboard datasets into web_dashboard/data."""
+    """Write static JSON dashboard datasets atomically into web_dashboard/data."""
     print("Exporting compact web-ready JSON panels...")
-    web_data_dir.mkdir(parents=True, exist_ok=True)
 
     snapshot_payload = outputs.get("snapshot_export")
     if snapshot_payload is None:
@@ -696,29 +776,184 @@ def export_web_assets(outputs: dict, web_data_dir: Path = WEB_DATA_DIR) -> None:
         )
         snapshot_payload = build_snapshot_export(today_df, fallback_date)
 
-    with (web_data_dir / "web_today_snapshot.json").open(
-        "w", encoding="utf-8"
-    ) as handle:
-        json.dump(
+    _atomic_write_text(
+        web_data_dir / "web_today_snapshot.json",
+        json.dumps(
             snapshot_payload,
-            handle,
             ensure_ascii=False,
             separators=(",", ":"),
             allow_nan=False,
-        )
+        ),
+    )
 
-    with (web_data_dir / "web_historical_timeseries.json").open(
-        "w", encoding="utf-8"
-    ) as handle:
-        json.dump(
+    _atomic_write_text(
+        web_data_dir / "web_historical_timeseries.json",
+        json.dumps(
             outputs["historical_export"],
-            handle,
             ensure_ascii=False,
             separators=(",", ":"),
             allow_nan=False,
-        )
+        ),
+    )
 
     print("Success! Compact snapshot and Time-Series Library securely routed.")
+
+
+def build_run_summary_markdown(
+    outputs: dict,
+    elapsed_seconds: float | None = None,
+    scraped_count: int | None = None,
+    expected_count: int | None = None,
+) -> str:
+    """Build a concise Markdown run digest suitable for $GITHUB_STEP_SUMMARY."""
+    snapshot = outputs.get("snapshot_export") or {}
+    historical = outputs.get("historical_export") or {}
+    today_df = outputs.get("today_df")
+
+    snap_date = snapshot.get("date") or get_today_str()
+    ratings_updated = snapshot.get("ratings_updated")
+    active_dates = historical.get("dates") or []
+    stock_count = len(today_df) if today_df is not None else len(snapshot.get("stocks") or [])
+
+    def _fmt_num(val, decimals: int = 1, prefix: str = "", suffix: str = "") -> str:
+        if val is None or pd.isna(val):
+            return "-"
+        num = float(val)
+        if not math.isfinite(num):
+            return "-"
+        return f"{prefix}{num:.{decimals}f}{suffix}"
+
+    def _fmt_signed_pct(val) -> str:
+        if val is None or pd.isna(val):
+            return "-"
+        num = float(val)
+        if not math.isfinite(num):
+            return "-"
+        sign = "+" if num > 0 else ""
+        return f"{sign}{num:.1f}%"
+
+    ratings_line = "Not available"
+    if ratings_updated:
+        try:
+            age_days = (
+                datetime.strptime(snap_date, "%Y-%m-%d").date()
+                - datetime.strptime(ratings_updated, "%Y-%m-%d").date()
+            ).days
+            stale_note = f" ⚠️ Stale ({age_days}d old)" if age_days > 30 else f" ({age_days}d old)"
+            ratings_line = f"`{ratings_updated}`{stale_note}"
+        except ValueError:
+            ratings_line = f"`{ratings_updated}`"
+
+    lines = [
+        f"## Nordnet Daily Quantitative Digest — {snap_date}",
+        "",
+        f"- **Stocks Exported:** `{stock_count}`"
+        + (
+            f" (scraped `{scraped_count}/{expected_count}`)"
+            if scraped_count is not None and expected_count is not None
+            else ""
+        ),
+        f"- **Active Trading Sessions:** `{len(active_dates)}`"
+        + (f" (`{active_dates[0]}` to `{active_dates[-1]}`)" if active_dates else ""),
+        f"- **Analyst Ratings Updated:** {ratings_line}",
+    ]
+    if elapsed_seconds is not None:
+        mins = int(elapsed_seconds // 60)
+        secs = elapsed_seconds % 60
+        lines.append(f"- **Execution Time:** `{mins}m {secs:.2f}s`")
+
+    if today_df is not None and not today_df.empty:
+        lines.extend(
+            [
+                "",
+                "### Top 5 Stocks",
+                "",
+                "| Rank | 1D Δ | Ticker | Sector | Price | Composite | Value | Exp. Upside |",
+                "|---:|:---:|---|---|---:|---:|---:|---:|",
+            ]
+        )
+        for _, row in today_df.head(5).iterrows():
+            rank = int(row["Current Rank"]) if pd.notna(row.get("Current Rank")) else "-"
+            rc = row.get("Rank Change") or "-"
+            ticker = row.get("Ticker") or "-"
+            industry = row.get("Industry") or "-"
+            price = _fmt_num(row.get("Current Price"), decimals=2, prefix="€")
+            comp = _fmt_num(row.get("⭐ Composite Score"), decimals=1)
+            val = _fmt_num(row.get("Total Value Score"), decimals=1)
+            upside = _fmt_signed_pct(row.get("Expected Upside"))
+            lines.append(
+                f"| #{rank} | {rc} | **{ticker}** | {industry} | {price} | {comp} | {val} | {upside} |"
+            )
+
+        if "Rank Change Value" in today_df.columns:
+            risers = today_df[today_df["Rank Change Value"] > 0].sort_values(
+                by=["Rank Change Value", "Current Rank"],
+                ascending=[False, True],
+            ).head(3)
+            fallers = today_df[today_df["Rank Change Value"] < 0].sort_values(
+                by=["Rank Change Value", "Current Rank"],
+                ascending=[True, True],
+            ).head(3)
+
+            lines.extend(["", "### Biggest 1D Movers", ""])
+            riser_text = (
+                ", ".join(
+                    f"**{r['Ticker']}** ({r['Rank Change']} to #{int(r['Current Rank'])})"
+                    for _, r in risers.iterrows()
+                )
+                or "None"
+            )
+            faller_text = (
+                ", ".join(
+                    f"**{r['Ticker']}** ({r['Rank Change']} to #{int(r['Current Rank'])})"
+                    for _, r in fallers.iterrows()
+                )
+                or "None"
+            )
+            lines.append(f"- **Top Risers:** {riser_text}")
+            lines.append(f"- **Top Fallers:** {faller_text}")
+
+        missing_prices = (
+            int(today_df["Current Price"].isna().sum())
+            if "Current Price" in today_df.columns
+            else 0
+        )
+        non_eur_tickers: list[str] = []
+        if "Reporting Currency" in today_df.columns:
+            non_eur = today_df[
+                today_df["Reporting Currency"].notna()
+                & (today_df["Reporting Currency"].astype(str).str.upper() != "EUR")
+            ]
+            non_eur_tickers = [
+                f"{r['Ticker']} ({r['Reporting Currency']})" for _, r in non_eur.iterrows()
+            ]
+        lines.extend(
+            [
+                "",
+                "### Data Health",
+                "",
+                f"- **Missing Prices:** `{missing_prices}/{len(today_df)}`",
+                "- **Non-EUR Financial Reporting:** "
+                + (", ".join(non_eur_tickers) if non_eur_tickers else "None tracked in snapshot"),
+            ]
+        )
+
+    return "\n".join(lines)
+
+
+def write_github_step_summary(
+    markdown: str,
+    summary_path: str | Path | None = None,
+) -> bool:
+    """Append Markdown digest to GITHUB_STEP_SUMMARY when running in Actions."""
+    target = summary_path if summary_path is not None else os.environ.get("GITHUB_STEP_SUMMARY")
+    if not target:
+        return False
+    dest = Path(target)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with dest.open("a", encoding="utf-8") as handle:
+        handle.write(markdown.rstrip() + "\n\n")
+    return True
 
 
 def append_run_log(
@@ -771,13 +1006,15 @@ def rescore_historical_dataframe(
 
     cleaned = cleaned.drop(columns=DERIVED_SCORE_COLUMNS, errors="ignore")
 
-    rescored_groups = []
-    for run_date in sorted(cleaned["Date"].dropna().unique()):
-        day_df = cleaned[cleaned["Date"] == run_date].copy()
-        rescored_groups.append(apply_weighted_scoring(day_df))
-
-    if not rescored_groups:
+    unique_dates = sorted(cleaned["Date"].dropna().unique())
+    if not unique_dates:
         return cleaned
+
+    print(f"Rescoring {len(unique_dates)} historical dates...")
+    rescored_groups = []
+    for run_date in unique_dates:
+        day_df = cleaned[cleaned["Date"] == run_date].copy()
+        rescored_groups.append(apply_weighted_scoring(day_df, verbose=False))
 
     return pd.concat(rescored_groups, ignore_index=True)
 
@@ -791,10 +1028,12 @@ def run_pipeline(
     """Run scraping, historical rescoring, or dashboard recomputation."""
     start_time = time.time()
     ratings_updated = get_ratings_updated_date(MANUAL_RATINGS_PATH)
+    scraped_count: int | None = None
+    expected_count: int | None = None
 
     if rescore_history:
         print("Running in --rescore-history mode across all stored historical dates...")
-        final_df = load_master_history()
+        final_df = load_master_history(MASTER_JSONL_PATH, LEGACY_MASTER_JSON_PATH)
         if final_df is None or final_df.empty:
             raise FileNotFoundError(
                 f"No master history found at {MASTER_JSONL_PATH} or {LEGACY_MASTER_JSON_PATH}."
@@ -812,7 +1051,7 @@ def run_pipeline(
         export_web_assets(outputs, WEB_DATA_DIR)
     elif recompute_only:
         print("Running in --recompute-only mode from stored master history...")
-        final_df = load_master_history()
+        final_df = load_master_history(MASTER_JSONL_PATH, LEGACY_MASTER_JSON_PATH)
         if final_df is None or final_df.empty:
             raise FileNotFoundError(
                 f"No master history found at {MASTER_JSONL_PATH} or {LEGACY_MASTER_JSON_PATH}."
@@ -826,17 +1065,19 @@ def run_pipeline(
         print("⏱️ Starting the scraping engine...")
         today_str = target_date or get_today_str()
         targets = load_targets(PROJECT_ROOT)
+        expected_count = len(targets)
         records = asyncio.run(
             scrape_all_stocks(targets, today_str, concurrency=concurrency)
         )
-        validate_scrape_results(records, len(targets))
+        scraped_count = len(records)
+        validate_scrape_results(records, expected_count)
 
         print("\nConverting data to a table...")
         df = pd.DataFrame(records)
         df = merge_manual_ratings(df, MANUAL_RATINGS_PATH)
         df = apply_weighted_scoring(df)
 
-        historical_df = load_master_history()
+        historical_df = load_master_history(MASTER_JSONL_PATH, LEGACY_MASTER_JSON_PATH)
         if historical_df is not None and not historical_df.empty:
             combined_df = pd.concat([historical_df, df], ignore_index=True)
         else:
@@ -853,6 +1094,14 @@ def run_pipeline(
     minutes = int(elapsed // 60)
     seconds = elapsed % 60
     print(f"⏱️ Total execution time: {minutes} minutes and {seconds:.2f} seconds.")
+    write_github_step_summary(
+        build_run_summary_markdown(
+            outputs,
+            elapsed_seconds=elapsed,
+            scraped_count=scraped_count,
+            expected_count=expected_count,
+        )
+    )
     return outputs
 
 

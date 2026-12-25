@@ -1,10 +1,14 @@
+from datetime import date, datetime
+import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import pandas as pd
 
-from validate_data import validate_all
+import validate_data
+from validate_data import validate_all, validate_history
 
 
 class TestValidateData(unittest.TestCase):
@@ -118,6 +122,237 @@ class TestValidateData(unittest.TestCase):
             self.assertIn("Worst Case (40.0) > Probable Case (20.0)", joined)
             self.assertIn("Probable Case (20.0) > Best Case (10.0)", joined)
             self.assertTrue(any("ONLY_EXCEL: 0 analysts" in w for w in warnings))
+
+    def test_multi_analyst_missing_bounds_and_stale_ratings_warnings(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            targets = "REMEDY,https://www.nordnet.fi/osakkeet/kurssit/remedy-xhel?details\n"
+            rows = [
+                {
+                    "Ticker": "REMEDY",
+                    "Buy": 3,
+                    "Hold": 0,
+                    "Sell": 0,
+                    "Worst Case": None,
+                    "Probable Case": 34.1,
+                    "Best Case": None,
+                }
+            ]
+            self._create_fixture(root, targets, rows)
+
+            # Force reference_date > 30 days ahead of today's newly saved workbook
+            errors, warnings = validate_all(
+                root,
+                reference_date=date(2030, 1, 1),
+                max_ratings_age_days=30,
+            )
+            self.assertEqual(errors, [])
+            joined_warn = "\n".join(warnings)
+            self.assertIn("REMEDY: 3 analyst(s) but Worst Case or Best Case is blank.", joined_warn)
+            self.assertIn("consider refreshing analyst ratings", joined_warn)
+
+    def test_validate_history_clean_and_corruption_detection(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            data_dir = root / "data"
+            web_dir = root / "web_dashboard" / "data"
+            data_dir.mkdir(parents=True)
+            web_dir.mkdir(parents=True)
+
+            (root / "targets_tech.txt").write_text(
+                "ALPHA,https://www.nordnet.fi/osakkeet/kurssit/alpha-xhel\n"
+                "BETA,https://www.nordnet.fi/osakkeet/kurssit/beta-xhel\n",
+                encoding="utf-8",
+            )
+            pd.DataFrame(
+                [
+                    {
+                        "Ticker": "ALPHA",
+                        "Buy": 2,
+                        "Hold": 1,
+                        "Sell": 0,
+                        "Worst Case": 5.0,
+                        "Probable Case": 20.0,
+                        "Best Case": 40.0,
+                    },
+                    {
+                        "Ticker": "BETA",
+                        "Buy": 1,
+                        "Hold": 1,
+                        "Sell": 1,
+                        "Worst Case": -10.0,
+                        "Probable Case": 10.0,
+                        "Best Case": 25.0,
+                    },
+                ]
+            ).to_excel(root / "Manual_Analyst_Ratings.xlsx", index=False)
+
+            master_path = data_dir / "Stock_Analysis_Master.jsonl"
+            master_df = pd.DataFrame(
+                [
+                    {
+                        "Date": "2026-12-22",
+                        "Ticker": "ALPHA",
+                        "Industry": "Tech",
+                        "Current Price": 10.0,
+                        "⭐ Composite Score": 80.0,
+                    },
+                    {
+                        "Date": "2026-12-22",
+                        "Ticker": "BETA",
+                        "Industry": "Tech",
+                        "Current Price": 20.0,
+                        "⭐ Composite Score": 60.0,
+                    },
+                    {
+                        "Date": "2026-12-23",
+                        "Ticker": "ALPHA",
+                        "Industry": "Tech",
+                        "Current Price": 10.5,
+                        "⭐ Composite Score": 81.0,
+                    },
+                    {
+                        "Date": "2026-12-23",
+                        "Ticker": "BETA",
+                        "Industry": "Tech",
+                        "Current Price": 19.5,
+                        "⭐ Composite Score": 59.0,
+                    },
+                ]
+            )
+            master_df.to_json(master_path, orient="records", lines=True)
+
+            snapshot_path = web_dir / "web_today_snapshot.json"
+            snapshot_path.write_text(
+                json.dumps(
+                    {
+                        "date": "2026-12-23",
+                        "ratings_updated": "2026-12-20",
+                        "stocks": [
+                            {"Ticker": "ALPHA", "Current Price": 10.5},
+                            {"Ticker": "BETA", "Current Price": 19.5},
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            ts_path = web_dir / "web_historical_timeseries.json"
+            ts_path.write_text(
+                json.dumps(
+                    {
+                        "dates": ["2026-12-22", "2026-12-23"],
+                        "tickers": {
+                            "ALPHA": {
+                                "idx": [0, 1],
+                                "price": [10.0, 10.5],
+                                "composite": [80.0, 81.0],
+                                "value": [70.0, 71.0],
+                                "rank": [1, 1],
+                            },
+                            "BETA": {
+                                "idx": [0, 1],
+                                "price": [20.0, 19.5],
+                                "composite": [60.0, 59.0],
+                                "value": [50.0, 49.0],
+                                "rank": [2, 2],
+                            },
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            h_errs, _ = validate_history(root)
+            self.assertEqual(h_errs, [])
+
+            with patch.object(validate_data, "PROJECT_ROOT", root):
+                self.assertEqual(validate_data.main(["--check-history"]), 0)
+
+            # Corrupt history: duplicate + Real_estate + partial date + NaN JSON + mismatched timeseries length
+            bad_master = pd.concat(
+                [
+                    master_df,
+                    pd.DataFrame(
+                        [
+                            {
+                                "Date": "2026-12-23",
+                                "Ticker": "BETA",
+                                "Industry": "Real_estate",
+                                "Current Price": 19.5,
+                                "⭐ Composite Score": 59.0,
+                            },
+                            {
+                                "Date": "2026-12-23",
+                                "Ticker": "GAMMA",
+                                "Industry": "Tech",
+                                "Current Price": 15.0,
+                                "⭐ Composite Score": 50.0,
+                            },
+                            {
+                                "Date": "2026-12-24",
+                                "Ticker": "ALPHA",
+                                "Industry": "Tech",
+                                "Current Price": 10.6,
+                                "⭐ Composite Score": 82.0,
+                            },
+                            {
+                                "Date": "2026-12-25",
+                                "Ticker": "ALPHA",
+                                "Industry": "Tech",
+                                "Current Price": 10.7,
+                                "⭐ Composite Score": 83.0,
+                            },
+                            {
+                                "Date": "2026-12-25",
+                                "Ticker": "BETA",
+                                "Industry": "Tech",
+                                "Current Price": 19.0,
+                                "⭐ Composite Score": 58.0,
+                            },
+                            {
+                                "Date": "2026-12-25",
+                                "Ticker": "GAMMA",
+                                "Industry": "Tech",
+                                "Current Price": 15.5,
+                                "⭐ Composite Score": 51.0,
+                            },
+                        ]
+                    ),
+                ],
+                ignore_index=True,
+            )
+            bad_master.to_json(master_path, orient="records", lines=True)
+            snapshot_path.write_text('{"date":"2026-12-23","ratings_updated":null,"stocks":[{"Ticker":"ALPHA","x":NaN}]}', encoding="utf-8")
+            ts_path.write_text(
+                json.dumps(
+                    {
+                        "dates": ["2026-12-22", "2026-12-23"],
+                        "tickers": {
+                            "ALPHA": {
+                                "idx": [0, 5],
+                                "price": [10.0],
+                                "composite": [80.0, 81.0],
+                                "value": [70.0, 71.0],
+                                "rank": [1, 1],
+                            }
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            bad_errs, _ = validate_history(root)
+            joined_bad = "\n".join(bad_errs)
+            self.assertIn("duplicate (Date, Ticker)", joined_bad)
+            self.assertIn("Real_estate", joined_bad)
+            self.assertIn("partial-scrape date(s): 2026-12-24", joined_bad)
+            self.assertIn("Non-standard JSON numeric token rejected", joined_bad)
+            self.assertIn("mismatched array lengths", joined_bad)
+            self.assertIn("out-of-range date index", joined_bad)
+
+            with patch.object(validate_data, "PROJECT_ROOT", root):
+                self.assertEqual(validate_data.main(["--check-history"]), 1)
 
 
 if __name__ == "__main__":
