@@ -16,13 +16,13 @@ jobs:
     runs-on: ubuntu-24.04
 
     steps:
-      # Upgraded to v4 to resolve Node warnings
+      # Node 24 runtime
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
-      # Upgraded to v5 to resolve Node warnings
+      # Node 24 runtime
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.11'
 
