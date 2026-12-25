@@ -1,0 +1,385 @@
+import asyncio
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import numpy as np
+import pandas as pd
+
+import scraper_json
+from scraper_utils import (
+    _calc_composite_for_group,
+    _normalize_series,
+    build_rankings_by_date,
+    format_rank_change,
+)
+
+
+class _FakeLocatorNode:
+    def __init__(self, text=None, wait_exc=None):
+        self._text = text
+        self._wait_exc = wait_exc
+
+    async def wait_for(self, state="attached", timeout=30000):
+        if self._wait_exc is not None:
+            raise self._wait_exc
+
+    async def text_content(self):
+        return self._text
+
+
+class _FakeLocator:
+    def __init__(self, texts=None, wait_exc=None):
+        self._texts = texts or []
+        self._wait_exc = wait_exc
+        self.first = _FakeLocatorNode(
+            text=self._texts[0] if self._texts else None,
+            wait_exc=wait_exc,
+        )
+
+    async def count(self):
+        return len(self._texts)
+
+    def nth(self, index):
+        return _FakeLocatorNode(text=self._texts[index])
+
+
+class _FakePage:
+    def __init__(self, responses):
+        self._responses = responses
+        self._current_url = None
+        self.closed = False
+
+    async def goto(self, url, wait_until="domcontentloaded", timeout=30000):
+        self._current_url = url
+        handler = self._responses[url]
+        self._current_payload = await handler()
+
+    def locator(self, selector):
+        if "typography-title2" in selector:
+            return _FakeLocator(self._current_payload.get("price_texts", []))
+        return _FakeLocator(["ok"])
+
+    async def eval_on_selector_all(self, selector, script):
+        return self._current_payload.get("aria_labels", [])
+
+    async def close(self):
+        self.closed = True
+
+
+class _FakeContext:
+    def __init__(self, responses):
+        self._responses = responses
+        self.routes = []
+        self.pages_created = 0
+        self.closed = False
+
+    async def route(self, pattern, handler):
+        self.routes.append((pattern, handler))
+
+    async def new_page(self):
+        self.pages_created += 1
+        return _FakePage(self._responses)
+
+    async def close(self):
+        self.closed = True
+
+
+class _FakeBrowser:
+    def __init__(self, responses):
+        self.context = _FakeContext(responses)
+        self.closed = False
+
+    async def new_context(self, user_agent=None):
+        return self.context
+
+    async def close(self):
+        self.closed = True
+
+
+class _FakeChromium:
+    def __init__(self, responses):
+        self.browser = _FakeBrowser(responses)
+
+    async def launch(self, headless=True):
+        return self.browser
+
+
+class _FakePlaywrightManager:
+    def __init__(self, responses):
+        self.chromium = _FakeChromium(responses)
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb):
+        return False
+
+
+class TestScraperJsonLogic(unittest.TestCase):
+    def test_format_rank_change(self):
+        self.assertEqual(format_rank_change(1, 3), "↑ 2")
+        self.assertEqual(format_rank_change(5, 4), "↓ 1")
+        self.assertEqual(format_rank_change(2, 2), "-")
+        self.assertEqual(format_rank_change(10, np.nan), "-")
+
+    def test_normalize_series(self):
+        s1 = pd.Series([10, 20, 30])
+        res1 = _normalize_series(s1, clip_pct=(0, 100))
+        self.assertAlmostEqual(res1.iloc[0], 0.0)
+        self.assertAlmostEqual(res1.iloc[1], 50.0)
+        self.assertAlmostEqual(res1.iloc[2], 100.0)
+
+        res_inv = _normalize_series(s1, invert=True, clip_pct=(0, 100))
+        self.assertAlmostEqual(res_inv.iloc[0], 100.0)
+        self.assertAlmostEqual(res_inv.iloc[1], 50.0)
+        self.assertAlmostEqual(res_inv.iloc[2], 0.0)
+
+    def test_calc_composite_for_group(self):
+        data = {
+            "Total Value Score": [100.0, 50.0],
+            "Industry Value Score": [100.0, 50.0],
+            "Expected Upside": [100.0, 50.0],
+            "Risk Spread": [0.0, 100.0],
+        }
+        group = pd.DataFrame(data)
+        res = _calc_composite_for_group(group)
+        self.assertGreater(res.iloc[0], res.iloc[1])
+
+    def test_build_rankings_by_date(self):
+        data = {
+            "Date": ["2026-08-01", "2026-08-01", "2026-08-02", "2026-08-02"],
+            "Ticker": ["STOCK_A", "STOCK_B", "STOCK_A", "STOCK_B"],
+            "⭐ Composite Score": [80.0, 90.0, 95.0, 85.0],
+        }
+        df = pd.DataFrame(data)
+        rankings = build_rankings_by_date(df)
+
+        self.assertEqual(rankings["2026-08-01"]["STOCK_B"], 1)
+        self.assertEqual(rankings["2026-08-01"]["STOCK_A"], 2)
+        self.assertEqual(rankings["2026-08-02"]["STOCK_A"], 1)
+        self.assertEqual(rankings["2026-08-02"]["STOCK_B"], 2)
+
+    def test_parse_price(self):
+        self.assertEqual(scraper_json.parse_price("12,34"), 12.34)
+        self.assertEqual(scraper_json.parse_price("1\xa0234,56"), 1234.56)
+        self.assertEqual(scraper_json.parse_price(" 49.60 "), 49.6)
+        self.assertIsNone(scraper_json.parse_price(None))
+        self.assertIsNone(scraper_json.parse_price(""))
+        self.assertIsNone(scraper_json.parse_price("N/A"))
+        self.assertIsNone(scraper_json.parse_price("nan"))
+
+    def test_parse_metric_aria_label(self):
+        self.assertEqual(
+            scraper_json.parse_metric_aria_label("P/E: 15,4 EUR"),
+            ("P/E", 15.4),
+        )
+        self.assertEqual(
+            scraper_json.parse_metric_aria_label("Osinkotuotto: 5,25 %"),
+            ("Osinkotuotto", 5.25),
+        )
+        self.assertEqual(
+            scraper_json.parse_metric_aria_label("Liikevaihto: 1\xa0234\xa0000 EUR"),
+            ("Liikevaihto", 1234000.0),
+        )
+        self.assertEqual(
+            scraper_json.parse_metric_aria_label("PEG: Ei käytettävissä"),
+            ("PEG", None),
+        )
+        self.assertEqual(
+            scraper_json.parse_metric_aria_label("P/E: custom:text"),
+            ("P/E", "custom:text"),
+        )
+        self.assertIsNone(scraper_json.parse_metric_aria_label("Unrelated: 100"))
+        self.assertIsNone(scraper_json.parse_metric_aria_label("NoColonHere"))
+        self.assertIsNone(scraper_json.parse_metric_aria_label(None))
+
+    def test_load_targets(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            (root / "targets_real_estate.txt").write_text(
+                "# Comment line\n\nTOIVO, https://www.nordnet.fi/osakkeet/kurssit/toivo\n",
+                encoding="utf-8",
+            )
+            (root / "targets_tech.txt").write_text(
+                "NOKIA,https://www.nordnet.fi/osakkeet/kurssit/nokia\n",
+                encoding="utf-8",
+            )
+
+            targets = scraper_json.load_targets(root)
+            self.assertEqual(
+                targets,
+                [
+                    {
+                        "ticker": "TOIVO",
+                        "url": "https://www.nordnet.fi/osakkeet/kurssit/toivo",
+                        "industry": "Real Estate",
+                    },
+                    {
+                        "ticker": "NOKIA",
+                        "url": "https://www.nordnet.fi/osakkeet/kurssit/nokia",
+                        "industry": "Tech",
+                    },
+                ],
+            )
+
+    def test_validate_scrape_results(self):
+        good_records = [
+            {"Ticker": "A", "Current Price": 10.0},
+            {"Ticker": "B", "Current Price": 20.0},
+            {"Ticker": "C", "Current Price": 30.0},
+            {"Ticker": "D", "Current Price": 40.0},
+            {"Ticker": "E", "Current Price": None},
+        ]
+        # 5/5 scraped (100% >= 80%), 1/5 missing price (20% <= 20%)
+        scraper_json.validate_scrape_results(good_records, expected_count=5)
+
+        with self.assertRaises(RuntimeError):
+            scraper_json.validate_scrape_results(good_records[:3], expected_count=5)
+
+        too_many_missing = [
+            {"Ticker": "A", "Current Price": 10.0},
+            {"Ticker": "B", "Current Price": None},
+            {"Ticker": "C", "Current Price": None},
+            {"Ticker": "D", "Current Price": 40.0},
+            {"Ticker": "E", "Current Price": 50.0},
+        ]
+        with self.assertRaises(RuntimeError):
+            scraper_json.validate_scrape_results(too_many_missing, expected_count=5)
+
+    def test_scrape_all_stocks_concurrency_retry_and_order(self):
+        attempts = {"AAA": 0, "BBB": 0, "CCC": 0}
+
+        async def make_handler(ticker, delay, fail_first=False, null_price_first=False):
+            attempts[ticker] += 1
+            if delay:
+                await asyncio.sleep(delay)
+            if fail_first and attempts[ticker] == 1:
+                raise TimeoutError("transient timeout")
+            if null_price_first and attempts[ticker] == 1:
+                return {"price_texts": [], "aria_labels": ["P/E: 12,5"]}
+            return {
+                "price_texts": ["10,50"],
+                "aria_labels": ["P/E: 15,0", "EPS: 1,25 EUR"],
+            }
+
+        targets = [
+            {"ticker": "AAA", "url": "https://example.com/aaa", "industry": "Tech"},
+            {"ticker": "BBB", "url": "https://example.com/bbb", "industry": "Tech"},
+            {"ticker": "CCC", "url": "https://example.com/ccc", "industry": "Finance"},
+        ]
+        responses = {
+            "https://example.com/aaa": lambda: make_handler("AAA", 0.02, fail_first=True),
+            "https://example.com/bbb": lambda: make_handler("BBB", 0.01, null_price_first=True),
+            "https://example.com/ccc": lambda: make_handler("CCC", 0.0),
+        }
+
+        fake_manager = _FakePlaywrightManager(responses)
+
+        async def _no_sleep(_seconds):
+            return None
+
+        with patch.object(scraper_json, "async_playwright", return_value=fake_manager), patch.object(
+            scraper_json.asyncio, "sleep", side_effect=_no_sleep
+        ):
+            results = asyncio.run(
+                scraper_json.scrape_all_stocks(
+                    targets,
+                    today_str="2026-12-24",
+                    concurrency=2,
+                    max_retries=2,
+                )
+            )
+
+        self.assertEqual([r["Ticker"] for r in results], ["AAA", "BBB", "CCC"])
+        self.assertEqual(attempts["AAA"], 2)
+        self.assertEqual(attempts["BBB"], 2)
+        self.assertEqual(attempts["CCC"], 1)
+        self.assertEqual(results[0]["Current Price"], 10.5)
+        self.assertEqual(results[1]["EPS"], 1.25)
+        self.assertEqual(fake_manager.chromium.browser.context.pages_created, 2)
+        self.assertTrue(fake_manager.chromium.browser.closed)
+
+    def test_save_and_load_master_history_roundtrip(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            master_path = Path(tmpdir) / "Stock_Analysis_Master.jsonl"
+            df = pd.DataFrame(
+                [
+                    {"Date": "2026-12-24", "Ticker": "NOKIA", "Current Price": 7.75},
+                    {"Date": "2026-12-23", "Ticker": "HIAB", "Current Price": 49.50},
+                    {"Date": "2026-12-23", "Ticker": "NOKIA", "Current Price": 7.60},
+                ]
+            )
+            scraper_json.save_master_history(df, master_path)
+
+            raw_lines = master_path.read_text(encoding="utf-8").strip().splitlines()
+            self.assertEqual(len(raw_lines), 3)
+            first_record = json.loads(raw_lines[0])
+            self.assertEqual(first_record["Date"], "2026-12-23")
+            self.assertEqual(first_record["Ticker"], "HIAB")
+            self.assertIsInstance(first_record["Date"], str)
+
+            loaded = scraper_json.load_master_history(
+                master_path=master_path,
+                legacy_path=Path(tmpdir) / "missing.json",
+            )
+            self.assertEqual(list(loaded["Date"]), ["2026-12-23", "2026-12-23", "2026-12-24"])
+            self.assertEqual(list(loaded["Ticker"]), ["HIAB", "NOKIA", "NOKIA"])
+
+    def test_build_dashboard_outputs_end_to_end(self):
+        rows = []
+        dates = [
+            "2026-12-10",
+            "2026-12-15",
+            "2026-12-23",
+            "2026-12-24",
+        ]
+        # Construct multi-day metrics for two stocks
+        for i, run_date in enumerate(dates):
+            rows.append(
+                {
+                    "Date": run_date,
+                    "Ticker": "ALPHA",
+                    "Industry": "Tech",
+                    "Current Price": 10.0 + i,
+                    "Total Value Score": 80.0 + i,
+                    "Industry Value Score": 75.0 + i,
+                    "Expected Upside": 25.0 + i,
+                    "Risk Spread": 15.0,
+                }
+            )
+            rows.append(
+                {
+                    "Date": run_date,
+                    "Ticker": "BETA",
+                    "Industry": "Tech",
+                    "Current Price": 20.0 - i,
+                    "Total Value Score": 50.0,
+                    "Industry Value Score": 50.0,
+                    "Expected Upside": 10.0,
+                    "Risk Spread": 30.0,
+                }
+            )
+
+        outputs = scraper_json.build_dashboard_outputs(pd.DataFrame(rows), "2026-12-24")
+        today_df = outputs["today_df"]
+        trend_df = outputs["trend_df"]
+        price_trend_df = outputs["price_trend_df"]
+        historical_export = outputs["historical_export"]
+
+        self.assertEqual(list(today_df["Ticker"]), ["ALPHA", "BETA"])
+        self.assertEqual(list(today_df["Current Rank"]), [1, 2])
+        self.assertEqual(today_df.loc[today_df["Ticker"] == "ALPHA", "Rank Change"].iloc[0], "-")
+        self.assertEqual(today_df.loc[today_df["Ticker"] == "ALPHA", "7-Day Rank Change"].iloc[0], "-")
+        self.assertIn("📈 Momentum Score", today_df.columns)
+        self.assertIn("Current Score", trend_df.columns)
+        self.assertIn("2026-12-23 Diff %", trend_df.columns)
+        self.assertIn("Current Price", price_trend_df.columns)
+        self.assertEqual(len(historical_export["ALPHA"]), 4)
+        self.assertEqual(historical_export["ALPHA"][-1]["Rank"], 1.0)
+
+
+if __name__ == "__main__":
+    unittest.main()
