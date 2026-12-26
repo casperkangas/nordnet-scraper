@@ -1019,7 +1019,10 @@ function syncBodyScroll() {
   const compareOpen = !document
     .getElementById("compareModal")
     ?.classList.contains("hidden");
-  if (!trendOpen && !glossaryOpen && !compareOpen) {
+  const guideOpen = !document
+    .getElementById("backtestGuideModal")
+    ?.classList.contains("hidden");
+  if (!trendOpen && !glossaryOpen && !compareOpen && !guideOpen) {
     document.body.style.overflow = "";
   }
 }
@@ -2547,6 +2550,25 @@ function closeMethodologyModal() {
   restoreFocus(trigger);
 }
 
+function openBacktestGuideModal(triggerEl = null) {
+  const modal = document.getElementById("backtestGuideModal");
+  if (!modal) return;
+  lastModalTrigger = triggerEl || document.activeElement;
+  lockBodyScroll();
+  modal.classList.remove("hidden");
+  document.getElementById("closeBacktestGuideBtn")?.focus();
+}
+
+function closeBacktestGuideModal() {
+  const modal = document.getElementById("backtestGuideModal");
+  if (!modal || modal.classList.contains("hidden")) return;
+  modal.classList.add("hidden");
+  syncBodyScroll();
+  const trigger = lastModalTrigger;
+  lastModalTrigger = null;
+  restoreFocus(trigger);
+}
+
 document
   .getElementById("closeModalBtn")
   .addEventListener("click", closeTrendModal);
@@ -2575,6 +2597,26 @@ document.getElementById("methodologyModal").addEventListener("click", (e) => {
   }
 });
 
+document
+  .getElementById("openBacktestGuideBtn")
+  ?.addEventListener("click", (e) => openBacktestGuideModal(e.currentTarget));
+
+document
+  .getElementById("openBacktestGuideNoteBtn")
+  ?.addEventListener("click", (e) => openBacktestGuideModal(e.currentTarget));
+
+document
+  .getElementById("closeBacktestGuideBtn")
+  ?.addEventListener("click", closeBacktestGuideModal);
+
+document
+  .getElementById("backtestGuideModal")
+  ?.addEventListener("click", (e) => {
+    if (e.target.id === "backtestGuideModal") {
+      closeBacktestGuideModal();
+    }
+  });
+
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
   const compareModal = document.getElementById("compareModal");
@@ -2589,6 +2631,11 @@ document.addEventListener("keydown", (e) => {
   const methodologyModal = document.getElementById("methodologyModal");
   if (methodologyModal && !methodologyModal.classList.contains("hidden")) {
     closeMethodologyModal();
+    return;
+  }
+  const backtestGuideModal = document.getElementById("backtestGuideModal");
+  if (backtestGuideModal && !backtestGuideModal.classList.contains("hidden")) {
+    closeBacktestGuideModal();
     return;
   }
   hideTooltip();
@@ -4665,6 +4712,110 @@ function renderBtPicksTable() {
     .join("");
 }
 
+function renderBacktestVerdict(analysis, strategy, matrix) {
+  const cardEl = document.getElementById("btVerdictCard");
+  const badgeEl = document.getElementById("btVerdictBadge");
+  const textEl = document.getElementById("btVerdictText");
+  if (!cardEl || !badgeEl || !textEl) return;
+
+  cardEl.classList.remove(
+    "bt-verdict-card--strong",
+    "bt-verdict-card--good",
+    "bt-verdict-card--mixed",
+    "bt-verdict-card--weak",
+  );
+  badgeEl.classList.remove(
+    "bt-verdict-badge--neutral",
+    "bt-verdict-badge--strong",
+    "bt-verdict-badge--good",
+    "bt-verdict-badge--mixed",
+    "bt-verdict-badge--weak",
+  );
+
+  const t10 = strategy?.summary?.top10;
+  const mkt = strategy?.summary?.market;
+  const b10 = strategy?.summary?.bottom10;
+  if (!analysis || analysis.windowCount === 0 || !t10 || !mkt) {
+    badgeEl.classList.add("bt-verdict-badge--neutral");
+    badgeEl.textContent = "Insufficient History";
+    textEl.textContent =
+      "Not enough overlapping historical trading dates yet for the active filter settings. Try unchecking Full universe or picking a shorter forward horizon.";
+    return;
+  }
+
+  const modelName = btScoreKey === "value" ? "Value Score" : "Composite Score";
+  const ic = analysis.meanIC;
+  const posIc = Math.round(analysis.positiveICRate ?? 0);
+  const spread = analysis.topBottomSpread;
+  const beatBot = Math.round(analysis.beatBottomRate ?? 0);
+  const excess = t10.totalReturnPct - mkt.totalReturnPct;
+  const vsBotEuro = b10 ? Math.round(t10.finalValue - b10.finalValue) : null;
+
+  let tier = "mixed";
+  let badgeText = "Mixed Signal";
+  if (
+    excess > 1.0 &&
+    isFiniteNum(ic) &&
+    ic >= 0.05 &&
+    isFiniteNum(spread) &&
+    spread > 0
+  ) {
+    tier = "strong";
+    badgeText = "Outperforming Market & Avoiding Losers";
+  } else if (
+    isFiniteNum(ic) &&
+    ic >= 0.05 &&
+    isFiniteNum(spread) &&
+    spread >= 1.5
+  ) {
+    tier = "good";
+    badgeText = "Strong Loser Avoidance";
+  } else if (
+    isFiniteNum(ic) &&
+    ic <= 0 &&
+    (!isFiniteNum(spread) || spread <= 0)
+  ) {
+    tier = "weak";
+    badgeText = "Weak / Inverted Signal";
+  }
+
+  cardEl.classList.add(`bt-verdict-card--${tier}`);
+  badgeEl.classList.add(`bt-verdict-badge--${tier}`);
+  badgeEl.textContent = badgeText;
+
+  const fmtEur = (val) => `€${Math.round(val).toLocaleString("en-US")}`;
+  const icText = isFiniteNum(ic) ? `${ic > 0 ? "+" : ""}${ic.toFixed(3)}` : "-";
+  const t10Pct = formatPercent(t10.totalReturnPct, 1, true);
+  const mktPct = formatPercent(mkt.totalReturnPct, 1, true);
+  const b10Pct = b10 ? formatPercent(b10.totalReturnPct, 1, true) : "-";
+  const spreadText = isFiniteNum(spread) ? formatPercent(spread, 1, true) : "-";
+  const daysCount = strategy.dates?.length || matrix?.dates?.length || 0;
+
+  let firstSentence = "";
+  if (b10 && b10.totalReturnPct < t10.totalReturnPct && vsBotEuro !== null) {
+    if (excess >= 0) {
+      firstSentence = `Over <strong>${daysCount}</strong> sessions (<strong>${btCadence}D</strong> rebalance), a €10,000 <strong>${escapeHtml(modelName)}</strong> Top-10 basket grew to <strong>${escapeHtml(fmtEur(t10.finalValue))} (${escapeHtml(t10Pct)})</strong>, beating both the market at <strong>${escapeHtml(fmtEur(mkt.finalValue))} (${escapeHtml(mktPct)})</strong> and the Bottom-10 worst-rated stocks at <strong>${escapeHtml(fmtEur(b10.finalValue))} (${escapeHtml(b10Pct)})</strong>.`;
+    } else {
+      firstSentence = `Over <strong>${daysCount}</strong> sessions (<strong>${btCadence}D</strong> rebalance), €10,000 in the <strong>${escapeHtml(modelName)}</strong> Top 10 ended at <strong>${escapeHtml(fmtEur(t10.finalValue))} (${escapeHtml(t10Pct)})</strong> vs. the market at <strong>${escapeHtml(fmtEur(mkt.finalValue))} (${escapeHtml(mktPct)})</strong>, while the Bottom-10 worst-rated stocks fell sharply to <strong>${escapeHtml(fmtEur(b10.finalValue))} (${escapeHtml(b10Pct)})</strong> &mdash; avoiding those losers saved <strong>€${vsBotEuro.toLocaleString("en-US")}</strong>.`;
+    }
+  } else if (b10) {
+    firstSentence = `Over <strong>${daysCount}</strong> sessions (<strong>${btCadence}D</strong> rebalance), €10,000 in the <strong>${escapeHtml(modelName)}</strong> Top 10 ended at <strong>${escapeHtml(fmtEur(t10.finalValue))} (${escapeHtml(t10Pct)})</strong> vs. the market at <strong>${escapeHtml(fmtEur(mkt.finalValue))} (${escapeHtml(mktPct)})</strong>, while Bottom 10 finished at <strong>${escapeHtml(fmtEur(b10.finalValue))} (${escapeHtml(b10Pct)})</strong>.`;
+  }
+
+  let secondSentence = "";
+  if (tier === "strong") {
+    secondSentence = `Across <strong>${analysis.windowCount}</strong> rolling <strong>${btHorizon}D</strong> windows, higher scores reliably ranked winners ahead of losers (Mean Rank IC <strong>${escapeHtml(icText)}</strong>, positive <strong>${posIc}%</strong> of windows) and Top 10 beat Bottom 10 by <strong>${escapeHtml(spreadText)}</strong> on average (<strong>${beatBot}%</strong> win rate).`;
+  } else if (tier === "good") {
+    secondSentence = `Across <strong>${analysis.windowCount}</strong> rolling <strong>${btHorizon}D</strong> windows, sorting skill is solid (Mean Rank IC <strong>${escapeHtml(icText)}</strong>, positive <strong>${posIc}%</strong> of windows) and Top 10 beat Bottom 10 by <strong>${escapeHtml(spreadText)}</strong> (<strong>${beatBot}%</strong> win rate)${excess <= 0 ? "; note returns above are price-only and exclude cash dividends" : ""}.`;
+  } else if (tier === "weak") {
+    secondSentence = `Across <strong>${analysis.windowCount}</strong> rolling <strong>${btHorizon}D</strong> windows, higher ${escapeHtml(modelName)} rankings did not separate winners from losers here (Mean Rank IC <strong>${escapeHtml(icText)}</strong>, Top-vs-Bottom spread <strong>${escapeHtml(spreadText)}</strong>) &mdash; try toggling Score Model or testing a longer horizon.`;
+  } else {
+    secondSentence = `Across <strong>${analysis.windowCount}</strong> rolling <strong>${btHorizon}D</strong> windows, Mean Rank IC is <strong>${escapeHtml(icText)}</strong> (<strong>${posIc}%</strong> positive) with an average Top-vs-Bottom spread of <strong>${escapeHtml(spreadText)}</strong> (<strong>${beatBot}%</strong> beat rate)${excess <= 0 ? " before cash dividends" : ""}.`;
+  }
+
+  textEl.innerHTML = `${firstSentence} ${secondSentence}`;
+}
+
 function renderBacktestView() {
   const btLib = window.NordnetBacktest;
   if (!btLib) return;
@@ -4763,6 +4914,7 @@ function renderBacktestView() {
   renderBtQuintileChart(analysis);
   renderBtRollingIcChart(analysis);
   renderBtPicksTable();
+  renderBacktestVerdict(analysis, strategy, matrix);
 }
 
 function setActiveView(viewName, updateHash = true) {

@@ -515,6 +515,31 @@
           </div>
         </section>
 
+        <section
+          id="btVerdictCard"
+          class="bt-verdict-card"
+          aria-label="Plain-English Backtest Summary"
+        >
+          <div class="bt-verdict-card__header">
+            <div class="bt-verdict-card__title-group">
+              <span class="bt-verdict-card__eyebrow">Plain-English Verdict</span>
+              <span id="btVerdictBadge" class="bt-verdict-badge bt-verdict-badge--neutral">
+                Analyzing&hellip;
+              </span>
+            </div>
+            <button
+              id="openBacktestGuideBtn"
+              type="button"
+              class="secondary-btn secondary-btn--sm bt-guide-trigger"
+            >
+              ? How to Read This Backtest
+            </button>
+          </div>
+          <p id="btVerdictText" class="bt-verdict-card__text">
+            Loading historical backtest summary&hellip;
+          </p>
+        </section>
+
         <section aria-label="Model Accuracy Overview">
           <div class="kpi-grid">
             <div class="kpi-card">
@@ -610,6 +635,9 @@
                 Insufficient overlapping historical dates for strategy simulation.
               </div>
             </div>
+            <p class="chart-hint">
+              How to read: Look for Green (Top 10) &amp; Blue (Top 20) above Grey dashed (Market), and Red (Bottom 10) falling below the rest &mdash; a dipping red line is a good sign that the model avoided losing stocks.
+            </p>
           </div>
         </section>
 
@@ -640,6 +668,9 @@
                   Not enough historical dates for this horizon.
                 </div>
               </div>
+              <p class="chart-hint">
+                How to read: Ideally forms an upward staircase from Q1 (lowest scores) on the left to Q5 (highest scores) on the right, with Q5 above the blue dashed market average line.
+              </p>
             </div>
           </section>
 
@@ -669,6 +700,9 @@
                   Not enough historical dates for rolling IC calculation.
                 </div>
               </div>
+              <p class="chart-hint">
+                How to read: Green bars above 0.00 mean higher-scored stocks beat lower-scored stocks in that window; red bars below 0.00 mean the model missed that period.
+              </p>
             </div>
           </section>
         </div>
@@ -734,6 +768,9 @@
           Phase B2 quantitative formula across active trading dates. Fundamental
           value signals typically play out over 6–12+ months, so accuracy statistics
           grow stronger as more trading sessions accumulate.
+          <button id="openBacktestGuideNoteBtn" type="button" class="text-link-btn">
+            Open the Beginner&rsquo;s Backtest Guide &rarr;
+          </button>
         </div>
       </div>
 
@@ -1265,6 +1302,223 @@
 
           <div class="glossary-section-heading">Smart Signal Tag Rules</div>
           <div id="methodologySignalsBody" class="glossary-list"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Beginner's Backtest Guide Modal -->
+    <div
+      id="backtestGuideModal"
+      class="modal-backdrop hidden"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="backtestGuideTitle"
+    >
+      <div class="modal-dialog modal-dialog--guide">
+        <div class="modal-header">
+          <h3 id="backtestGuideTitle" class="modal-title">
+            How to Read Model Backtests &mdash; Beginner&rsquo;s Guide
+          </h3>
+          <button
+            id="closeBacktestGuideBtn"
+            type="button"
+            class="modal-close"
+            aria-label="Close backtest guide modal"
+          >
+            &times;
+          </button>
+        </div>
+        <div class="modal-body">
+          <section class="guide-section" aria-label="The 3-Second Check">
+            <h4 class="guide-section__title">
+              1. The 3-Second Check: &ldquo;Is the Scraper Actually Working?&rdquo;
+            </h4>
+            <p class="guide-section__lead">
+              You do not need to read every number at once. First check which of these
+              three situations matches the screen:
+            </p>
+            <div class="guide-verdict-grid">
+              <div class="guide-mini-card guide-mini-card--success">
+                <strong>Strong Edge</strong>
+                <p>
+                  Mean Rank IC is above <strong>+0.05</strong>, the <strong>Green line (Top 10)</strong> finishes above <strong>Grey (Market)</strong>, and <strong>Red (Bottom 10)</strong> is well below both. Both picking winners and avoiding losers are working.
+                </p>
+              </div>
+              <div class="guide-mini-card guide-mini-card--accent">
+                <strong>Good Loser Avoidance</strong>
+                <p>
+                  <strong>Green (Top 10)</strong> tracks close to <strong>Grey (Market)</strong> while <strong>Red (Bottom 10)</strong> drops sharply. That is still valuable &mdash; the model warned you away from the worst stocks.
+                </p>
+              </div>
+              <div class="guide-mini-card guide-mini-card--danger">
+                <strong>Weak / Not Working Here</strong>
+                <p>
+                  Mean Rank IC is <strong>&le; 0.00</strong> or the <strong>Red line (Bottom 10)</strong> climbs above the <strong>Green line (Top 10)</strong>. The score failed to separate winners from losers in that setup.
+                </p>
+              </div>
+            </div>
+          </section>
+
+          <section class="guide-section" aria-label="Reading the 10,000 Chart">
+            <h4 class="guide-section__title">
+              2. Reading the &euro;10,000 Chart (Why the Red Line Dipping Is Good!)
+            </h4>
+            <p class="guide-section__lead">
+              Imagine starting four separate &euro;10,000 accounts on day one and swapping stocks
+              every 10, 20, or 40 trading days based only on scores available that day:
+            </p>
+            <div class="guide-line-list">
+              <div class="guide-line-item">
+                <span class="guide-line-swatch" style="background: #10b981"></span>
+                <div>
+                  <strong>Green &mdash; Top 10:</strong> Buys the 10 highest-scored stocks. You want this line at the <strong>top</strong>.
+                </div>
+              </div>
+              <div class="guide-line-item">
+                <span class="guide-line-swatch" style="background: #3b82f6"></span>
+                <div>
+                  <strong>Blue &mdash; Top 20:</strong> Buys the 20 highest-scored stocks (more diversified, smoother ride than Top 10).
+                </div>
+              </div>
+              <div class="guide-line-item">
+                <span class="guide-line-swatch guide-line-swatch--dashed"></span>
+                <div>
+                  <strong>Grey Dashed &mdash; Market (EW):</strong> Owns every tracked Helsinki stock equally &mdash; your benchmark to beat.
+                </div>
+              </div>
+              <div class="guide-line-item">
+                <span class="guide-line-swatch" style="background: #ef4444"></span>
+                <div>
+                  <strong>Red &mdash; Bottom 10 (Worst-Ranked Stocks):</strong> Buys the 10 stocks the scraper rated <strong>worst</strong>. You want this line at the <strong>bottom</strong>!
+                </div>
+              </div>
+            </div>
+            <div class="guide-callout">
+              <strong>Example: Why a dipping red line is good news</strong>
+              <p>
+                Suppose Top 10 ends at <strong>&euro;9,763 (-2.4%)</strong>, Market at
+                <strong>&euro;10,017 (+0.2%)</strong>, and Red (Bottom 10) drops to
+                <strong>&euro;8,623 (-13.8%)</strong>. Even though Top 10 drifted slightly flat
+                before dividends, following the top scores avoided the <strong>-13.8%</strong>
+                slide in Bottom 10 &mdash; saving roughly <strong>&euro;1,140</strong> per
+                &euro;10,000 invested. Remember also that cash dividends (often 4&ndash;7% in
+                Helsinki value stocks) are not included in this price-only chart.
+              </p>
+            </div>
+          </section>
+
+          <section class="guide-section" aria-label="KPIs and Charts Cheat Sheet">
+            <h4 class="guide-section__title">
+              3. What Counts as Good vs. Bad? (KPIs &amp; Charts Cheat Sheet)
+            </h4>
+            <p class="guide-section__lead">
+              <strong>Mean Rank IC</strong> asks: across all ~110 stocks, did higher scores tend
+              to earn better future returns than lower scores? In stock markets, even small positive
+              numbers matter:
+            </p>
+            <div class="guide-scale-grid">
+              <div class="guide-scale-item guide-scale-item--danger">
+                <span class="guide-scale-item__range">&lt; 0.00</span>
+                <span class="guide-scale-item__label">Inverted</span>
+                <span class="guide-scale-item__desc">Lower scores beat higher scores</span>
+              </div>
+              <div class="guide-scale-item guide-scale-item--neutral">
+                <span class="guide-scale-item__range">0.00 &ndash; 0.03</span>
+                <span class="guide-scale-item__label">Weak / Noise</span>
+                <span class="guide-scale-item__desc">Too close to random</span>
+              </div>
+              <div class="guide-scale-item guide-scale-item--accent">
+                <span class="guide-scale-item__range">+0.05 &ndash; +0.10</span>
+                <span class="guide-scale-item__label">Solid Edge</span>
+                <span class="guide-scale-item__desc">Meaningful sorting skill</span>
+              </div>
+              <div class="guide-scale-item guide-scale-item--success">
+                <span class="guide-scale-item__range">&gt; +0.10</span>
+                <span class="guide-scale-item__label">Strong Signal</span>
+                <span class="guide-scale-item__desc">E.g. +0.109 is very strong</span>
+              </div>
+            </div>
+            <div class="guide-kv-list">
+              <div class="guide-kv-item">
+                <strong>Top 10 vs. Bottom 10 Spread</strong>
+                <span>
+                  Average return difference between the 10 best-ranked and 10 worst-ranked stocks over your chosen horizon (e.g. <strong>+4.0%</strong> over 20 days means Top 10 beat Bottom 10 by 4 percentage points on average).
+                </span>
+              </div>
+              <div class="guide-kv-item">
+                <strong>Beat Bottom 10 Rate</strong>
+                <span>
+                  How often Top 10 beat Bottom 10 across every overlapping window. Above <strong>65%</strong> is solid; <strong>80&ndash;100%</strong> means the ranking rarely gets inverted.
+                </span>
+              </div>
+              <div class="guide-kv-item">
+                <strong>Score Quintiles (Q1 &rarr; Q5)</strong>
+                <span>
+                  Splits the whole market into 5 buckets from Q1 (worst 20%) to Q5 (best 20%). An ideal model climbs step-by-step from Q1 on the left to Q5 above the blue dashed market line on the right.
+                </span>
+              </div>
+              <div class="guide-kv-item">
+                <strong>Rolling Rank IC Over Time</strong>
+                <span>
+                  Shows whether accuracy came from one lucky week or stayed steady over time. Lots of <strong>green bars above 0.00</strong> (ideally &ge;60% of windows) means consistent skill.
+                </span>
+              </div>
+            </div>
+          </section>
+
+          <section class="guide-section" aria-label="Reading the Pick Report Card">
+            <h4 class="guide-section__title">
+              4. Reading the Top-10 Pick Report Card (Worked Examples)
+            </h4>
+            <div class="guide-examples-grid">
+              <div class="guide-example-card">
+                <span class="guide-example-card__tag guide-example-card__tag--success">Clear Winner</span>
+                <p>
+                  <strong>Return +18.0% vs. Market +3.0% &rarr; Alpha +15.0%</strong><br />
+                  The stock went up in euro terms and comfortably beat owning an average Finnish stock over the exact same days.
+                </p>
+              </div>
+              <div class="guide-example-card">
+                <span class="guide-example-card__tag guide-example-card__tag--accent">Hidden Winner (Down Market)</span>
+                <p>
+                  <strong>Return -2.0% vs. Market -10.0% &rarr; Alpha +8.0%</strong><br />
+                  When the broader market fell -10%, losing only -2% means positive <strong>Alpha (+8%)</strong> &mdash; the pick protected capital much better than average.
+                </p>
+              </div>
+              <div class="guide-example-card">
+                <span class="guide-example-card__tag guide-example-card__tag--neutral">Peak Gain vs. Return</span>
+                <p>
+                  <strong>Peak Gain +24.0%, Latest Return +4.0%</strong><br />
+                  Shows the highest point reached after entering Top 10. A big gap warns the stock surged early and later pulled back (worth checking why in its Tear-Sheet).
+                </p>
+              </div>
+              <div class="guide-example-card">
+                <span class="guide-example-card__tag guide-example-card__tag--danger">Why Diversify (Falling Knife)</span>
+                <p>
+                  <strong>Return -22.0%, Alpha -20.0%</strong><br />
+                  No quant score gets 10/10 stocks right &mdash; a single pick can always miss earnings or drop. The model wins across a <strong>basket of 10&ndash;20 stocks</strong>, never by betting everything on one row.
+                </p>
+              </div>
+            </div>
+          </section>
+
+          <section class="guide-section" aria-label="30-Second Checkup Routine">
+            <h4 class="guide-section__title">5. A Quick 30-Second Checkup Routine</h4>
+            <ol class="guide-steps">
+              <li>
+                <strong>Read the Plain-English Verdict card</strong> at the top to see immediately whether the active settings are outperforming or mainly avoiding losers.
+              </li>
+              <li>
+                <strong>Switch Score Model &amp; Horizon:</strong> compare <strong>Composite Score</strong> vs. <strong>Value Score</strong> and switch from <strong>20D</strong> to <strong>40D / 60D</strong> &mdash; real value signals usually look clearer over longer windows.
+              </li>
+              <li>
+                <strong>Sanity-check the 3 charts:</strong> Red below Green on the &euro;10,000 chart, upward staircase from Q1 to Q5 on Quintiles, and mostly green bars on Rolling Rank IC.
+              </li>
+              <li>
+                <strong>Inspect individual picks:</strong> sort the Report Card by <strong>Alpha</strong> and click any row (or <span class="bt-active-pill">Active</span> pick) to open its Tear-Sheet and see <em>why</em> it scored highly before testing it in <strong>Paper Portfolio</strong>.
+              </li>
+            </ol>
+          </section>
         </div>
       </div>
     </div>
