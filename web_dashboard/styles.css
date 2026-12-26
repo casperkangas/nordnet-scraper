@@ -2365,3 +2365,211 @@ body.has-compare-dock {
 .backtest-note strong {
   color: var(--text);
 }
+
+/* Phase C2: Paper Portfolio & Watchlist Performance */
+.view-tab__badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.15rem;
+  height: 17px;
+  padding: 0 0.3rem;
+  border-radius: var(--radius-xs);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  font-size: 0.65rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.view-tab--active .view-tab__badge {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+  color: var(--accent);
+}
+
+.watchlist-perf-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem 1rem;
+  padding: 0.65rem 1rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+}
+
+.watchlist-perf-bar__left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem 1rem;
+}
+
+.watchlist-perf-bar__summary {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.watchlist-perf-bar__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.pf-desk-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.pf-order-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.65rem;
+  align-items: end;
+}
+
+@media (min-width: 640px) {
+  .pf-order-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1024px) {
+  .pf-order-grid {
+    grid-template-columns: minmax(190px, 1.6fr) auto minmax(150px, 1fr) minmax(160px, 1fr) auto;
+  }
+}
+
+.pf-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.pf-field--submit {
+  justify-content: flex-end;
+}
+
+.pf-field__label {
+  font-size: 0.6875rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+.pf-select {
+  width: 100%;
+}
+
+.pf-amount-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.pf-amount-input {
+  min-width: 0;
+  flex: 1;
+}
+
+.pf-submit-btn {
+  height: 36px;
+  padding: 0 1rem;
+}
+
+.pf-order-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding-top: 0.625rem;
+  border-top: 1px solid var(--border);
+}
+
+.pf-order-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  font-size: 0.75rem;
+}
+
+.pf-preview-text {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.pf-feedback {
+  font-weight: 600;
+  padding: 0.15rem 0.45rem;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+}
+
+.pf-feedback--ok {
+  color: var(--success);
+  border-color: color-mix(in srgb, var(--success) 42%, var(--border));
+  background: color-mix(in srgb, var(--success) 12%, var(--surface));
+}
+
+.pf-feedback--error {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 42%, var(--border));
+  background: color-mix(in srgb, var(--danger) 12%, var(--surface));
+}
+
+.pf-cash-config {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.pf-cash-config__label {
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.pf-cash-input {
+  width: 6.25rem;
+  height: 30px;
+  padding: 0 0.5rem;
+  font-size: 0.75rem;
+}
+
+.pf-side-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.4rem;
+  border-radius: var(--radius-xs);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.pf-side-badge--buy {
+  background: color-mix(in srgb, var(--success) 14%, var(--surface));
+  color: var(--success);
+  border: 1px solid color-mix(in srgb, var(--success) 38%, var(--border));
+}
+
+.pf-side-badge--sell {
+  background: color-mix(in srgb, var(--danger) 14%, var(--surface));
+  color: var(--danger);
+  border: 1px solid color-mix(in srgb, var(--danger) 38%, var(--border));
+}
+
+.pf-row-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.35rem;
+}

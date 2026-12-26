@@ -32,12 +32,22 @@ let btEquityChartInstance = null;
 let btQuintileChartInstance = null;
 let btRollingIcChartInstance = null;
 let btCachedPicks = [];
+let watchlistMeta = {};
+let showWatchlistPerf = true;
+let paperPortfolio = { version: 1, initialCash: 10000, trades: [] };
+let pfSide = "BUY";
+let pfEquityChartInstance = null;
+let latestSnapshotDate = null;
+let pfFeedbackTimer = null;
 let lastModalTrigger = null;
 let activeTooltipTrigger = null;
 
 const THEME_STORAGE_KEY = "nordnet-theme";
 const COLUMNS_STORAGE_KEY = "nordnet-columns-v2";
 const WATCHLIST_STORAGE_KEY = "nordnet-watchlist-v1";
+const WATCHLIST_META_STORAGE_KEY = "nordnet-watchlist-meta-v1";
+const WATCHLIST_PERF_STORAGE_KEY = "nordnet-watchlist-perf-v1";
+const PORTFOLIO_STORAGE_KEY = "nordnet-paper-portfolio-v1";
 const COMPARE_STORAGE_KEY = "nordnet-compare-v1";
 const MAX_COMPARE_STOCKS = 4;
 const COMPARE_COLORS = ["#3b82f6", "#10b981", "#f59e0b", "#ec4899"];
@@ -85,6 +95,7 @@ const NUMERIC_COLUMNS = new Set([
   "3M %",
   "6M Range %",
   "20D Volatility",
+  "Since Starred",
 ]);
 
 const INDUSTRY_COLORS = {
@@ -306,6 +317,36 @@ const METRIC_META = {
     desc: "Follows every stock from the first active date it entered the Top 10 through its latest price, compared against an equal-weight market return over the exact same dates.",
     uiOnly: true,
   },
+  pf_desk: {
+    label: "Paper Trading Desk",
+    desc: "Place virtual buys or sells at today's or any past active trading date's price. All trades persist in your browser's localStorage and can be exported/imported as JSON.",
+    uiOnly: true,
+  },
+  pf_equity: {
+    label: "Total Portfolio Equity",
+    desc: "Current market value of open holdings plus remaining virtual cash.",
+    uiOnly: true,
+  },
+  pf_pnl: {
+    label: "Total P&L",
+    desc: "Combined unrealized and realized price-only profit/loss relative to your starting virtual capital.",
+    uiOnly: true,
+  },
+  pf_alpha: {
+    label: "Active Return vs. Market",
+    desc: "Portfolio cumulative percentage return minus an equal-weight OMXH portfolio started on your first trade date.",
+    uiOnly: true,
+  },
+  pf_positions: {
+    label: "Open Positions",
+    desc: "Number of open stock holdings and how many are currently in positive territory.",
+    uiOnly: true,
+  },
+  pf_curve: {
+    label: "Portfolio Equity Curve",
+    desc: "Daily mark-to-market equity from your first trade date through the latest snapshot compared against equal-weight OMXH.",
+    uiOnly: true,
+  },
 
   // Screener Columns & Underlying Metrics
   "Current Rank": {
@@ -483,6 +524,10 @@ const METRIC_META = {
     label: "20D Vol",
     desc: "Annualized volatility estimated from the sample standard deviation of the last 20 active daily returns (× √252).",
   },
+  "Since Starred": {
+    label: "Since Starred",
+    desc: "Theoretical price-only return since you added this stock to your browser Watchlist.",
+  },
   "Omistajia Nordnetissä*": {
     label: "Nordnet Owners",
     desc: "Number of Nordnet shareholders holding the stock.",
@@ -646,6 +691,7 @@ const COLUMN_CATEGORIES = [
       "3M %",
       "6M Range %",
       "20D Volatility",
+      "Since Starred",
       "📈 Momentum Score",
       "Price ↑",
       "Price ↓",
@@ -710,6 +756,9 @@ if (themeToggle) {
     }
     if (activeView === "backtest" && masterData.length) {
       renderBacktestView();
+    }
+    if (activeView === "portfolio" && masterData.length) {
+      renderPortfolioView();
     }
   });
 }
@@ -805,7 +854,7 @@ function formatCellValue(header, value, stock = null) {
   if (header === "Data Completeness %" || header === "6M Range %") {
     return formatPercent(value, 0);
   }
-  if (header === "Expected Upside" || header === "1M %" || header === "3M %") {
+  if (header === "Expected Upside" || header === "1M %" || header === "3M %" || header === "Since Starred") {
     return formatPercent(value, 1, true);
   }
   if (
@@ -1296,6 +1345,133 @@ function syncModalHeaderActions(ticker) {
   }
 }
 
+function loadWatchlistMeta(validTickers) {
+  const clean = {};
+  try {
+    const raw = localStorage.getItem(WATCHLIST_META_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        for (const [ticker, entry] of Object.entries(parsed)) {
+          if (
+            validTickers.has(ticker) &&
+            entry &&
+            typeof entry === "object" &&
+            isFiniteNum(entry.addedPrice) &&
+            entry.addedPrice > 0
+          ) {
+            clean[ticker] = {
+              addedDate: typeof entry.addedDate === "string" ? entry.addedDate : latestSnapshotDate,
+              addedPrice: Number(entry.addedPrice),
+            };
+          }
+        }
+      }
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return clean;
+}
+
+function saveWatchlistMeta() {
+  try {
+    localStorage.setItem(WATCHLIST_META_STORAGE_KEY, JSON.stringify(watchlistMeta));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function loadShowWatchlistPerf() {
+  try {
+    const raw = localStorage.getItem(WATCHLIST_PERF_STORAGE_KEY);
+    if (raw === "false") return false;
+  } catch {
+    // Ignore storage errors
+  }
+  return true;
+}
+
+function saveShowWatchlistPerf() {
+  try {
+    localStorage.setItem(WATCHLIST_PERF_STORAGE_KEY, String(showWatchlistPerf));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function buildLatestPricesMap() {
+  const map = new Map();
+  masterData.forEach((stock) => {
+    if (isFiniteNum(stock["Current Price"]) && stock["Current Price"] > 0) {
+      map.set(stock.Ticker, stock["Current Price"]);
+    }
+  });
+  return map;
+}
+
+function syncWatchlistPerformance() {
+  const latestMap = buildLatestPricesMap();
+  masterData.forEach((stock) => {
+    if (!watchlist.has(stock.Ticker)) {
+      stock["Since Starred"] = null;
+      return;
+    }
+    const meta = watchlistMeta[stock.Ticker];
+    if (
+      meta &&
+      isFiniteNum(meta.addedPrice) &&
+      meta.addedPrice > 0 &&
+      isFiniteNum(stock["Current Price"]) &&
+      stock["Current Price"] > 0
+    ) {
+      stock["Since Starred"] = Number(
+        (((stock["Current Price"] - meta.addedPrice) / meta.addedPrice) * 100).toFixed(1),
+      );
+    } else {
+      stock["Since Starred"] = null;
+    }
+  });
+
+  const bar = document.getElementById("watchlistPerfBar");
+  const toggle = document.getElementById("toggleWatchlistPerf");
+  const summaryEl = document.getElementById("watchlistPerfSummary");
+  if (!bar || !summaryEl) return;
+
+  if (toggle) toggle.checked = showWatchlistPerf;
+
+  const shouldShowBar = watchlistOnly && watchlist.size > 0;
+  bar.classList.toggle("hidden", !shouldShowBar);
+  if (!shouldShowBar) {
+    summaryEl.textContent = "";
+    return;
+  }
+
+  if (!showWatchlistPerf) {
+    summaryEl.textContent = `${watchlist.size} starred stock${watchlist.size === 1 ? "" : "s"} tracked`;
+    return;
+  }
+
+  const pfLib = window.NordnetPortfolio;
+  if (!pfLib) return;
+  const stats = pfLib.computeWatchlistPerformance(
+    [...watchlist],
+    watchlistMeta,
+    latestMap,
+  );
+  if (!stats.validCount) {
+    summaryEl.textContent = `${watchlist.size} starred (awaiting price baseline)`;
+    return;
+  }
+  const avgText = formatPercent(stats.avgReturnPct, 2, true);
+  const allZero = stats.items.every((it) => it.addedDate === latestSnapshotDate && it.returnPct === 0);
+  if (allZero) {
+    summaryEl.textContent = `Baseline recorded (${latestSnapshotDate}) · ${stats.validCount} stocks — gains/losses update on future scrapes`;
+  } else {
+    summaryEl.textContent = `Avg ${avgText} · ${stats.positiveCount}/${stats.validCount} positive since starred`;
+  }
+}
+
 function updateWatchlistUI() {
   const countEl = document.getElementById("watchlist-count");
   if (countEl) countEl.textContent = String(watchlist.size);
@@ -1306,6 +1482,8 @@ function updateWatchlistUI() {
     filterBtn.setAttribute("aria-pressed", String(watchlistOnly));
   }
 
+  syncWatchlistPerformance();
+
   if (activeModalTicker) {
     syncModalHeaderActions(activeModalTicker);
   }
@@ -1315,10 +1493,19 @@ function toggleWatchlist(ticker) {
   if (!ticker) return;
   if (watchlist.has(ticker)) {
     watchlist.delete(ticker);
+    delete watchlistMeta[ticker];
   } else {
     watchlist.add(ticker);
+    const stock = masterData.find((s) => s.Ticker === ticker);
+    if (isFiniteNum(stock?.["Current Price"]) && stock["Current Price"] > 0) {
+      watchlistMeta[ticker] = {
+        addedDate: latestSnapshotDate || historicalData?.dates?.[historicalData.dates.length - 1] || null,
+        addedPrice: stock["Current Price"],
+      };
+    }
   }
   saveWatchlist();
+  saveWatchlistMeta();
   updateWatchlistUI();
   if (watchlistOnly) {
     applyFilters();
@@ -2680,10 +2867,36 @@ async function initDashboard() {
     compositeBreakdownByTicker = computeCompositeBreakdownMap(masterData);
 
     const validTickerSet = new Set(masterData.map((s) => s.Ticker));
+    latestSnapshotDate = snapshotDate || historicalData?.dates?.[historicalData.dates.length - 1] || null;
     watchlist = loadWatchlist(validTickerSet);
+    watchlistMeta = loadWatchlistMeta(validTickerSet);
+    showWatchlistPerf = loadShowWatchlistPerf();
+
+    // Ensure every starred ticker has a baseline snapshot entry
+    let metaUpdated = false;
+    watchlist.forEach((ticker) => {
+      if (!watchlistMeta[ticker]) {
+        const stock = masterData.find((s) => s.Ticker === ticker);
+        if (isFiniteNum(stock?.["Current Price"]) && stock["Current Price"] > 0) {
+          watchlistMeta[ticker] = {
+            addedDate: latestSnapshotDate,
+            addedPrice: stock["Current Price"],
+          };
+          metaUpdated = true;
+        }
+      }
+    });
+    if (metaUpdated) saveWatchlistMeta();
+
+    masterData.forEach((stock) => {
+      stock["Since Starred"] = null;
+    });
+
     compareTickers = loadCompareTickers(validTickerSet);
+    paperPortfolio = loadPaperPortfolio(validTickerSet);
     updateWatchlistUI();
     renderCompareDock();
+    updatePortfolioNavBadge();
 
     if (snapshotDate) {
       document.getElementById("last-updated-date").textContent = snapshotDate;
@@ -2715,10 +2928,13 @@ async function initDashboard() {
     updatePresetButtonsUI();
     buildColumnToggles();
     populateIndustryDropdown(masterData);
+    populatePortfolioSelectors();
     applyFilters();
 
     if (window.location.hash === "#backtest") {
       setActiveView("backtest", false);
+    } else if (window.location.hash === "#portfolio") {
+      setActiveView("portfolio", false);
     }
   } catch (error) {
     console.error("Error loading data:", error);
@@ -3079,12 +3295,18 @@ function renderTable(dataToRender) {
               : "";
           renderedCell = `<span class="row-signals">${shownHtml}${extraHtml}</span>`;
         }
-      } else if (header === "Expected Upside" || header === "1M %" || header === "3M %") {
+      } else if (header === "Expected Upside" || header === "1M %" || header === "3M %" || header === "Since Starred") {
         if (typeof cellValue === "number" && !Number.isNaN(cellValue)) {
           if (cellValue > 0) classes.push("upside--pos");
           else if (cellValue < 0) classes.push("upside--neg");
         }
-        renderedCell = escapeHtml(formatCellValue(header, cellValue, stock));
+        if (header === "Since Starred" && watchlistMeta[stock.Ticker]?.addedDate) {
+          const m = watchlistMeta[stock.Ticker];
+          const textVal = escapeHtml(formatCellValue(header, cellValue, stock));
+          renderedCell = `<span title="Starred ${escapeHtml(m.addedDate)} at ${escapeHtml(formatPrice(m.addedPrice))}">${textVal}</span>`;
+        } else {
+          renderedCell = escapeHtml(formatCellValue(header, cellValue, stock));
+        }
       } else if (header === "6M Range %") {
         if (typeof cellValue === "number" && !Number.isNaN(cellValue)) {
           const pct = Math.max(0, Math.min(100, cellValue));
@@ -4544,13 +4766,20 @@ function renderBacktestView() {
 }
 
 function setActiveView(viewName, updateHash = true) {
-  const normalized = viewName === "backtest" ? "backtest" : "screener";
+  const normalized =
+    viewName === "backtest"
+      ? "backtest"
+      : viewName === "portfolio"
+        ? "portfolio"
+        : "screener";
   activeView = normalized;
 
   const screenerEl = document.getElementById("screenerView");
   const backtestEl = document.getElementById("backtestView");
+  const portfolioEl = document.getElementById("portfolioView");
   if (screenerEl) screenerEl.classList.toggle("hidden", normalized !== "screener");
   if (backtestEl) backtestEl.classList.toggle("hidden", normalized !== "backtest");
+  if (portfolioEl) portfolioEl.classList.toggle("hidden", normalized !== "portfolio");
 
   document.querySelectorAll("#viewNav button[data-view]").forEach((btn) => {
     const active = btn.dataset.view === normalized;
@@ -4559,7 +4788,7 @@ function setActiveView(viewName, updateHash = true) {
   });
 
   if (updateHash) {
-    const targetHash = normalized === "backtest" ? "#backtest" : "#screener";
+    const targetHash = `#${normalized}`;
     if (window.location.hash !== targetHash && window.history?.replaceState) {
       window.history.replaceState(null, "", targetHash);
     }
@@ -4568,6 +4797,10 @@ function setActiveView(viewName, updateHash = true) {
   if (normalized === "backtest") {
     if (masterData.length) {
       renderBacktestView();
+    }
+  } else if (normalized === "portfolio") {
+    if (masterData.length) {
+      renderPortfolioView();
     }
   } else {
     chartInstance?.resize();
@@ -4584,6 +4817,8 @@ document.getElementById("viewNav")?.addEventListener("click", (e) => {
 window.addEventListener("hashchange", () => {
   if (window.location.hash === "#backtest") {
     setActiveView("backtest", false);
+  } else if (window.location.hash === "#portfolio") {
+    setActiveView("portfolio", false);
   } else if (window.location.hash === "#screener" || !window.location.hash) {
     setActiveView("screener", false);
   }
@@ -4672,5 +4907,866 @@ document
       );
     }
   });
+
+// --- PHASE C2: PAPER PORTFOLIO SIMULATOR ---
+function loadPaperPortfolio(validTickerSet) {
+  const pfLib = window.NordnetPortfolio;
+  if (!pfLib) return { version: 1, initialCash: 10000, trades: [] };
+  try {
+    const raw = localStorage.getItem(PORTFOLIO_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return pfLib.validateImportedPortfolio(parsed, validTickerSet);
+    }
+  } catch {
+    // Fall back to empty portfolio on corrupted localStorage
+  }
+  return pfLib.createEmptyPortfolio(pfLib.DEFAULT_INITIAL_CASH);
+}
+
+function savePaperPortfolio() {
+  try {
+    localStorage.setItem(PORTFOLIO_STORAGE_KEY, JSON.stringify(paperPortfolio));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function updatePortfolioNavBadge() {
+  const badge = document.getElementById("nav-portfolio-count");
+  if (!badge) return;
+  const pfLib = window.NordnetPortfolio;
+  if (!pfLib || !masterData.length) {
+    badge.classList.add("hidden");
+    return;
+  }
+  const state = pfLib.computePortfolioState(
+    paperPortfolio,
+    buildLatestPricesMap(),
+    historicalData,
+    latestSnapshotDate,
+  );
+  badge.textContent = String(state.openCount);
+  badge.classList.toggle("hidden", state.openCount === 0);
+}
+
+function showPortfolioFeedback(message, isError = false) {
+  const el = document.getElementById("pfOrderFeedback");
+  if (!el) return;
+  if (pfFeedbackTimer) {
+    clearTimeout(pfFeedbackTimer);
+    pfFeedbackTimer = null;
+  }
+  el.textContent = message;
+  el.classList.remove("hidden", "pf-feedback--ok", "pf-feedback--error");
+  el.classList.add(isError ? "pf-feedback--error" : "pf-feedback--ok");
+  pfFeedbackTimer = setTimeout(() => {
+    el.classList.add("hidden");
+  }, 5000);
+}
+
+function populatePortfolioSelectors() {
+  const tickerSel = document.getElementById("pfTickerSelect");
+  const dateSel = document.getElementById("pfDateSelect");
+  if (tickerSel) {
+    const prevVal = tickerSel.value;
+    const sortedStocks = [...masterData].sort((a, b) =>
+      String(a.Ticker || "").localeCompare(String(b.Ticker || "")),
+    );
+    tickerSel.innerHTML = sortedStocks
+      .map((s) => {
+        const priceText = isFiniteNum(s["Current Price"])
+          ? formatPrice(s["Current Price"])
+          : "-";
+        return `<option value="${escapeHtml(s.Ticker)}">${escapeHtml(s.Ticker)} — ${escapeHtml(s.Industry || "Other")} (${escapeHtml(priceText)})</option>`;
+      })
+      .join("");
+    if (prevVal && sortedStocks.some((s) => s.Ticker === prevVal)) {
+      tickerSel.value = prevVal;
+    }
+  }
+
+  if (dateSel) {
+    const prevDate = dateSel.value;
+    const histDates = Array.isArray(historicalData?.dates)
+      ? [...historicalData.dates].reverse()
+      : [];
+    const options = [];
+    if (latestSnapshotDate) {
+      options.push(
+        `<option value="${escapeHtml(latestSnapshotDate)}">${escapeHtml(latestSnapshotDate)} (Latest Snapshot)</option>`,
+      );
+    }
+    histDates.forEach((d) => {
+      if (d !== latestSnapshotDate) {
+        options.push(`<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`);
+      }
+    });
+    dateSel.innerHTML = options.join("");
+    if (prevDate) {
+      const hasPrev = [...dateSel.options].some((o) => o.value === prevDate);
+      if (hasPrev) dateSel.value = prevDate;
+    }
+  }
+}
+
+function getPortfolioStateAsOf(dateStr) {
+  const pfLib = window.NordnetPortfolio;
+  if (!pfLib) return null;
+  const subTrades = dateStr
+    ? paperPortfolio.trades.filter((t) => t.date <= dateStr)
+    : paperPortfolio.trades;
+  return pfLib.computePortfolioState(
+    { ...paperPortfolio, trades: subTrades },
+    buildLatestPricesMap(),
+    historicalData,
+    dateStr || latestSnapshotDate,
+  );
+}
+
+function updateOrderPreview() {
+  const pfLib = window.NordnetPortfolio;
+  const ticker = document.getElementById("pfTickerSelect")?.value;
+  const dateStr = document.getElementById("pfDateSelect")?.value || latestSnapshotDate;
+  const amount = Number(document.getElementById("pfAmountInput")?.value);
+  const previewEl = document.getElementById("pfOrderPreview");
+  const submitBtn = document.getElementById("pfExecuteTradeBtn");
+
+  document
+    .querySelectorAll("#pfSideControls button[data-pf-side]")
+    .forEach((btn) => {
+      btn.classList.toggle("segmented-btn--active", btn.dataset.pfSide === pfSide);
+    });
+  if (submitBtn) {
+    submitBtn.textContent = pfSide === "SELL" ? "Execute Sell" : "Execute Buy";
+  }
+
+  if (!pfLib || !previewEl || !ticker) return;
+
+  const { price, resolvedDate } = pfLib.getPriceForTickerOnDate(
+    ticker,
+    dateStr,
+    historicalData,
+    buildLatestPricesMap(),
+    latestSnapshotDate,
+  );
+  const asOfState = getPortfolioStateAsOf(dateStr);
+  const cashAvail = asOfState ? asOfState.cash : paperPortfolio.initialCash;
+  const held = asOfState?.holdings.find((h) => h.ticker === ticker);
+  const heldShares = held ? held.shares : 0;
+
+  if (!isFiniteNum(price) || price <= 0) {
+    previewEl.textContent = `No price data available for ${ticker} on ${dateStr}.`;
+    return;
+  }
+
+  const sharesEst = isFiniteNum(amount) && amount > 0 ? amount / price : 0;
+  const dateNote =
+    resolvedDate && resolvedDate !== dateStr ? ` (close ${resolvedDate})` : "";
+  if (pfSide === "BUY") {
+    previewEl.textContent = `${sharesEst.toFixed(3)} shares @ ${formatPrice(price)}${dateNote} · Cash available: €${cashAvail.toFixed(2)}`;
+  } else {
+    const heldVal = heldShares * price;
+    previewEl.textContent = `${sharesEst.toFixed(3)} shares @ ${formatPrice(price)}${dateNote} · Held on date: ${heldShares.toFixed(3)} sh (€${heldVal.toFixed(2)})`;
+  }
+}
+
+function executePaperOrder() {
+  const pfLib = window.NordnetPortfolio;
+  if (!pfLib) return;
+  const ticker = document.getElementById("pfTickerSelect")?.value;
+  const dateStr = document.getElementById("pfDateSelect")?.value || latestSnapshotDate;
+  const amount = Number(document.getElementById("pfAmountInput")?.value);
+
+  if (!ticker || !dateStr) {
+    showPortfolioFeedback("Select a valid stock and trade date.", true);
+    return;
+  }
+  if (!isFiniteNum(amount) || amount <= 0) {
+    showPortfolioFeedback("Enter a positive EUR amount.", true);
+    return;
+  }
+
+  const { price } = pfLib.getPriceForTickerOnDate(
+    ticker,
+    dateStr,
+    historicalData,
+    buildLatestPricesMap(),
+    latestSnapshotDate,
+  );
+  if (!isFiniteNum(price) || price <= 0) {
+    showPortfolioFeedback(`No price found for ${ticker} on ${dateStr}.`, true);
+    return;
+  }
+
+  const asOfState = getPortfolioStateAsOf(dateStr);
+  if (pfSide === "BUY") {
+    if (amount > asOfState.cash + 0.01) {
+      showPortfolioFeedback(
+        `Insufficient cash (€${asOfState.cash.toFixed(2)} available on ${dateStr}).`,
+        true,
+      );
+      return;
+    }
+    const cleanAmount = Math.min(amount, asOfState.cash);
+    const shares = cleanAmount / price;
+    paperPortfolio.trades.push({
+      id: `tr_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      date: dateStr,
+      ticker,
+      side: "BUY",
+      shares,
+      price,
+      amount: Number(cleanAmount.toFixed(2)),
+    });
+    showPortfolioFeedback(
+      `Bought ${shares.toFixed(3)} ${ticker} @ ${formatPrice(price)} (${dateStr}).`,
+    );
+  } else {
+    const held = asOfState.holdings.find((h) => h.ticker === ticker);
+    if (!held || held.shares <= 0) {
+      showPortfolioFeedback(`No shares of ${ticker} held on ${dateStr}.`, true);
+      return;
+    }
+    const maxSellValue = held.shares * price;
+    if (amount > maxSellValue + 0.05) {
+      showPortfolioFeedback(
+        `Requested €${amount.toFixed(2)} exceeds held value (€${maxSellValue.toFixed(2)}).`,
+        true,
+      );
+      return;
+    }
+    const isFullClose = Math.abs(amount - maxSellValue) <= 0.05 || amount >= maxSellValue;
+    const shares = isFullClose ? held.shares : amount / price;
+    const execAmount = shares * price;
+    paperPortfolio.trades.push({
+      id: `tr_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      date: dateStr,
+      ticker,
+      side: "SELL",
+      shares,
+      price,
+      amount: Number(execAmount.toFixed(2)),
+    });
+    showPortfolioFeedback(
+      `Sold ${shares.toFixed(3)} ${ticker} @ ${formatPrice(price)} (${dateStr}).`,
+    );
+  }
+
+  paperPortfolio.trades = pfLib.sortTradesChronologically(paperPortfolio.trades);
+  savePaperPortfolio();
+  updatePortfolioNavBadge();
+  renderPortfolioView();
+}
+
+function getTop10TickersForDate(dateStr) {
+  if (!dateStr || dateStr === latestSnapshotDate) {
+    return [...masterData]
+      .sort((a, b) => (a["Current Rank"] ?? 9999) - (b["Current Rank"] ?? 9999))
+      .slice(0, 10)
+      .map((s) => s.Ticker);
+  }
+  const dates = historicalData?.dates || [];
+  let targetIdx = -1;
+  for (let i = dates.length - 1; i >= 0; i--) {
+    if (dates[i] <= dateStr) {
+      targetIdx = i;
+      break;
+    }
+  }
+  if (targetIdx < 0) return [];
+  const scored = [];
+  for (const [ticker, entry] of Object.entries(historicalData?.tickers || {})) {
+    const pos = entry.idx?.indexOf(targetIdx);
+    if (pos === undefined || pos < 0) continue;
+    const comp = entry.composite?.[pos];
+    const p = entry.price?.[pos];
+    if (isFiniteNum(comp) && isFiniteNum(p) && p > 0) {
+      scored.push({ ticker, comp });
+    }
+  }
+  scored.sort((a, b) => b.comp - a.comp || a.ticker.localeCompare(b.ticker));
+  return scored.slice(0, 10).map((item) => item.ticker);
+}
+
+function buyBasketEqualWeight(tickers, label, tradeDateOverride = null) {
+  const pfLib = window.NordnetPortfolio;
+  if (!pfLib) return;
+  const dateStr =
+    tradeDateOverride || document.getElementById("pfDateSelect")?.value || latestSnapshotDate;
+  const latestMap = buildLatestPricesMap();
+  const asOfState = getPortfolioStateAsOf(dateStr);
+  const availCash = asOfState ? asOfState.cash : paperPortfolio.initialCash;
+
+  if (availCash <= 1) {
+    showPortfolioFeedback(
+      `No virtual cash available to ${label} (€${availCash.toFixed(2)} left).`,
+      true,
+    );
+    return;
+  }
+
+  const eligible = [];
+  for (const ticker of tickers) {
+    const { price } = pfLib.getPriceForTickerOnDate(
+      ticker,
+      dateStr,
+      historicalData,
+      latestMap,
+      latestSnapshotDate,
+    );
+    if (isFiniteNum(price) && price > 0) {
+      eligible.push({ ticker, price });
+    }
+  }
+
+  if (!eligible.length) {
+    showPortfolioFeedback(`No eligible priced stocks found for ${label}.`, true);
+    return;
+  }
+
+  const allocPerStock = availCash / eligible.length;
+  eligible.forEach((item, idx) => {
+    paperPortfolio.trades.push({
+      id: `tr_${Date.now()}_${idx}_${item.ticker}`,
+      date: dateStr,
+      ticker: item.ticker,
+      side: "BUY",
+      shares: allocPerStock / item.price,
+      price: item.price,
+      amount: Number(allocPerStock.toFixed(2)),
+    });
+  });
+
+  paperPortfolio.trades = pfLib.sortTradesChronologically(paperPortfolio.trades);
+  savePaperPortfolio();
+  updatePortfolioNavBadge();
+  showPortfolioFeedback(
+    `${label}: bought ${eligible.length} stocks (~€${allocPerStock.toFixed(0)} each on ${dateStr}).`,
+  );
+  if (activeView === "portfolio") {
+    renderPortfolioView();
+  }
+}
+
+function renderPfEquityChart(curve, initialCash) {
+  const canvas = document.getElementById("pfEquityChart");
+  const emptyEl = document.getElementById("pfEquityEmpty");
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+
+  if (pfEquityChartInstance) {
+    pfEquityChartInstance.destroy();
+    pfEquityChartInstance = null;
+  }
+
+  if (!curve || !curve.dates.length) {
+    canvas.classList.add("hidden");
+    emptyEl?.classList.remove("hidden");
+    return;
+  }
+
+  canvas.classList.remove("hidden");
+  emptyEl?.classList.add("hidden");
+
+  const textColor = getThemeColor("--chart-tick");
+  const gridColor = getThemeColor("--chart-grid");
+  const legendColor = getThemeColor("--chart-legend");
+  const pointRad = curve.dates.length <= 5 ? 4 : curve.dates.length > 40 ? 0 : 2;
+
+  pfEquityChartInstance = new Chart(ctx, {
+    type: "line",
+    data: {
+      labels: curve.dates,
+      datasets: [
+        {
+          label: "Paper Portfolio (€)",
+          data: curve.portfolioEquity,
+          borderColor: "#10b981",
+          backgroundColor: "rgba(16, 185, 129, 0.14)",
+          fill: true,
+          borderWidth: 2.5,
+          pointRadius: pointRad,
+          pointHoverRadius: 5,
+          tension: 0.15,
+        },
+        {
+          label: "Equal-Weight Market (€)",
+          data: curve.benchmarkEquity,
+          borderColor: "#94a3b8",
+          backgroundColor: "#94a3b8",
+          borderDash: [5, 4],
+          borderWidth: 2,
+          pointRadius: pointRad,
+          pointHoverRadius: 4,
+          tension: 0.15,
+          fill: false,
+        },
+      ],
+    },
+    plugins: [horizontalLinePlugin],
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: "index", intersect: false },
+      plugins: {
+        horizontalLine: {
+          value: initialCash,
+          label: `€${Math.round(initialCash).toLocaleString("en-US")} Start`,
+          dash: [4, 4],
+        },
+        legend: {
+          labels: {
+            color: legendColor,
+            usePointStyle: true,
+            boxWidth: 8,
+            boxHeight: 8,
+          },
+        },
+        tooltip: {
+          ...getTooltipConfig(),
+          callbacks: {
+            label: (context) => {
+              const label = context.dataset.label || "";
+              const val = context.parsed.y;
+              if (!isFiniteNum(val)) return `${label}: -`;
+              const pct = initialCash > 0 ? ((val - initialCash) / initialCash) * 100 : 0;
+              return `${label}: €${val.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (${pct >= 0 ? "+" : ""}${pct.toFixed(1)}%)`;
+            },
+          },
+        },
+      },
+      scales: {
+        x: {
+          ticks: { color: textColor, maxTicksLimit: 10 },
+          grid: { color: gridColor },
+        },
+        y: {
+          ticks: {
+            color: textColor,
+            callback: (val) => `€${Math.round(val).toLocaleString("en-US")}`,
+          },
+          grid: { color: gridColor },
+        },
+      },
+    },
+  });
+}
+
+function renderPfHoldingsTable(state) {
+  const tbody = document.getElementById("pf-holdings-body");
+  const summaryEl = document.getElementById("pfHoldingsSummary");
+  if (!tbody) return;
+
+  if (summaryEl) {
+    summaryEl.textContent = `${state.openCount} position${state.openCount === 1 ? "" : "s"} · €${state.holdingsValue.toFixed(2)} invested`;
+  }
+
+  if (!state.holdings.length) {
+    tbody.innerHTML =
+      '<tr><td colspan="10" class="table-empty">No open holdings yet. Use the ticket above or click Buy Top 10.</td></tr>';
+    return;
+  }
+
+  const sectorByTicker = new Map(masterData.map((s) => [s.Ticker, s.Industry || "-"]));
+  tbody.innerHTML = state.holdings
+    .map((h) => {
+      const safeTicker = escapeHtml(h.ticker);
+      const ind = sectorByTicker.get(h.ticker) || "-";
+      const color = INDUSTRY_COLORS[ind] || "#64748b";
+      const sectorHtml =
+        ind !== "-"
+          ? `<span class="industry-cell"><span class="industry-dot" style="background:${color}"></span>${escapeHtml(ind)}</span>`
+          : "-";
+      const pnlCls =
+        h.unrealizedPnL > 0 ? " upside--pos" : h.unrealizedPnL < 0 ? " upside--neg" : "";
+      const sign = h.unrealizedPnL > 0 ? "+" : h.unrealizedPnL < 0 ? "-" : "";
+      const pnlText = `${sign}€${Math.abs(h.unrealizedPnL).toFixed(2)}`;
+      return `
+        <tr class="table-row" data-ticker="${safeTicker}">
+          <td class="table-cell"><button type="button" class="ticker-link" data-ticker="${safeTicker}">${safeTicker}</button></td>
+          <td class="table-cell">${sectorHtml}</td>
+          <td class="table-cell table-cell--num">${h.shares.toFixed(3)}</td>
+          <td class="table-cell table-cell--num">${escapeHtml(formatPrice(h.avgCost))}</td>
+          <td class="table-cell table-cell--num">${escapeHtml(formatPrice(h.currentPrice))}</td>
+          <td class="table-cell table-cell--num">€${h.marketValue.toFixed(2)}</td>
+          <td class="table-cell table-cell--num">${h.weightPct.toFixed(1)}%</td>
+          <td class="table-cell table-cell--num table-cell--strong${pnlCls}">${escapeHtml(pnlText)}</td>
+          <td class="table-cell table-cell--num table-cell--strong${pnlCls}">${escapeHtml(formatPercent(h.unrealizedPct, 1, true))}</td>
+          <td class="table-cell table-cell--num">
+            <span class="pf-row-actions">
+              <button type="button" class="secondary-btn secondary-btn--sm" data-pf-buy-more="${safeTicker}">+ Buy</button>
+              <button type="button" class="secondary-btn secondary-btn--sm" data-pf-sell-all="${safeTicker}">Sell All</button>
+            </span>
+          </td>
+        </tr>`;
+    })
+    .join("");
+}
+
+function renderPfTradesTable(state) {
+  const tbody = document.getElementById("pf-trades-body");
+  const summaryEl = document.getElementById("pfTradesSummary");
+  if (!tbody) return;
+
+  if (summaryEl) {
+    summaryEl.textContent = `${state.tradeCount} trade${state.tradeCount === 1 ? "" : "s"}`;
+  }
+
+  if (!state.trades.length) {
+    tbody.innerHTML =
+      '<tr><td colspan="7" class="table-empty">No paper trades recorded yet.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = [...state.trades]
+    .reverse()
+    .map((t) => {
+      const safeTicker = escapeHtml(t.ticker);
+      const safeId = escapeHtml(t.id);
+      const sideBadge =
+        t.side === "BUY"
+          ? '<span class="pf-side-badge pf-side-badge--buy">BUY</span>'
+          : '<span class="pf-side-badge pf-side-badge--sell">SELL</span>';
+      const totalAmt = t.shares * t.price;
+      return `
+        <tr class="table-row" data-ticker="${safeTicker}">
+          <td class="table-cell">${escapeHtml(t.date)}</td>
+          <td class="table-cell">${sideBadge}</td>
+          <td class="table-cell"><button type="button" class="ticker-link" data-ticker="${safeTicker}">${safeTicker}</button></td>
+          <td class="table-cell table-cell--num">${t.shares.toFixed(3)}</td>
+          <td class="table-cell table-cell--num">${escapeHtml(formatPrice(t.price))}</td>
+          <td class="table-cell table-cell--num">€${totalAmt.toFixed(2)}</td>
+          <td class="table-cell table-cell--num">
+            <button type="button" class="secondary-btn secondary-btn--sm" data-pf-delete-trade="${safeId}">Undo</button>
+          </td>
+        </tr>`;
+    })
+    .join("");
+}
+
+function renderPortfolioView() {
+  const pfLib = window.NordnetPortfolio;
+  if (!pfLib) return;
+
+  const latestMap = buildLatestPricesMap();
+  const state = pfLib.computePortfolioState(
+    paperPortfolio,
+    latestMap,
+    historicalData,
+    latestSnapshotDate,
+  );
+  const curve = pfLib.computePortfolioEquityCurve(
+    paperPortfolio,
+    historicalData,
+    latestSnapshotDate,
+    latestMap,
+  );
+
+  const cashInput = document.getElementById("pfInitialCashInput");
+  if (cashInput) cashInput.value = String(Math.round(state.initialCash));
+
+  const buyWlBtn = document.getElementById("pfBuyWatchlistBtn");
+  if (buyWlBtn) {
+    buyWlBtn.disabled = watchlist.size === 0;
+    buyWlBtn.textContent = watchlist.size
+      ? `Buy Watchlist (${watchlist.size})`
+      : "Buy Watchlist";
+  }
+
+  // KPIs
+  const eqEl = document.getElementById("pf-kpi-equity");
+  const eqSub = document.getElementById("pf-kpi-equity-sub");
+  if (eqEl && eqSub) {
+    eqEl.textContent = `€${state.totalEquity.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    eqSub.textContent = `Cash €${state.cash.toFixed(2)} · Holdings €${state.holdingsValue.toFixed(2)}`;
+  }
+
+  const pnlEl = document.getElementById("pf-kpi-pnl");
+  const pnlSub = document.getElementById("pf-kpi-pnl-sub");
+  if (pnlEl && pnlSub) {
+    const sign = state.totalPnL > 0 ? "+" : state.totalPnL < 0 ? "-" : "";
+    pnlEl.textContent = `${sign}€${Math.abs(state.totalPnL).toFixed(2)}`;
+    setSignedKpiClass(pnlEl, state.totalPnL);
+    pnlSub.textContent = `${formatPercent(state.totalReturnPct, 2, true)} · Realized €${state.realizedPnL.toFixed(2)}`;
+  }
+
+  const alphaEl = document.getElementById("pf-kpi-alpha");
+  const alphaSub = document.getElementById("pf-kpi-alpha-sub");
+  if (alphaEl && alphaSub) {
+    if (isFiniteNum(curve.benchmarkReturnPct) && state.tradeCount > 0) {
+      const alpha = state.totalReturnPct - curve.benchmarkReturnPct;
+      alphaEl.textContent = formatPercent(alpha, 2, true);
+      setSignedKpiClass(alphaEl, alpha);
+      alphaSub.textContent = `Port ${formatPercent(state.totalReturnPct, 2, true)} vs Mkt ${formatPercent(curve.benchmarkReturnPct, 2, true)}`;
+    } else {
+      alphaEl.textContent = "-";
+      alphaEl.classList.remove("kpi-value--success", "kpi-value--danger");
+      alphaSub.textContent = "Place a trade to compare";
+    }
+  }
+
+  const posEl = document.getElementById("pf-kpi-positions");
+  const posSub = document.getElementById("pf-kpi-positions-sub");
+  if (posEl && posSub) {
+    posEl.textContent = String(state.openCount);
+    posSub.textContent =
+      state.openCount > 0
+        ? `${state.winCount}/${state.openCount} in profit · ${state.tradeCount} trades`
+        : `${state.tradeCount} total trades`;
+  }
+
+  updateOrderPreview();
+  renderPfEquityChart(curve, state.initialCash);
+  renderPfHoldingsTable(state);
+  renderPfTradesTable(state);
+}
+
+document
+  .getElementById("toggleWatchlistPerf")
+  ?.addEventListener("change", (e) => {
+    showWatchlistPerf = Boolean(e.target.checked);
+    saveShowWatchlistPerf();
+    syncWatchlistPerformance();
+    sortAndRenderTable();
+  });
+
+document
+  .getElementById("watchlistPaperBuyBtn")
+  ?.addEventListener("click", () => {
+    if (!watchlist.size) return;
+    setActiveView("portfolio");
+    buyBasketEqualWeight([...watchlist], "Watchlist Basket", latestSnapshotDate);
+  });
+
+document.getElementById("modalPaperBuyBtn")?.addEventListener("click", () => {
+  const ticker = activeModalTicker;
+  if (!ticker) return;
+  closeTrendModal();
+  setActiveView("portfolio");
+  const sel = document.getElementById("pfTickerSelect");
+  if (sel) sel.value = ticker;
+  const dateSel = document.getElementById("pfDateSelect");
+  if (dateSel && latestSnapshotDate) dateSel.value = latestSnapshotDate;
+  pfSide = "BUY";
+  updateOrderPreview();
+  document.getElementById("pfAmountInput")?.focus();
+});
+
+document.getElementById("pfTickerSelect")?.addEventListener("change", updateOrderPreview);
+document.getElementById("pfDateSelect")?.addEventListener("change", updateOrderPreview);
+document.getElementById("pfAmountInput")?.addEventListener("input", updateOrderPreview);
+
+document.getElementById("pfSideControls")?.addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-pf-side]");
+  if (!btn) return;
+  pfSide = btn.dataset.pfSide === "SELL" ? "SELL" : "BUY";
+  updateOrderPreview();
+});
+
+document.getElementById("pfMaxAmountBtn")?.addEventListener("click", () => {
+  const pfLib = window.NordnetPortfolio;
+  const input = document.getElementById("pfAmountInput");
+  const ticker = document.getElementById("pfTickerSelect")?.value;
+  const dateStr = document.getElementById("pfDateSelect")?.value || latestSnapshotDate;
+  if (!pfLib || !input || !ticker) return;
+  const asOf = getPortfolioStateAsOf(dateStr);
+  if (pfSide === "BUY") {
+    const maxCash = Math.max(0, Math.floor((asOf?.cash ?? 0) * 100) / 100);
+    input.value = String(maxCash);
+  } else {
+    const held = asOf?.holdings.find((h) => h.ticker === ticker);
+    const { price } = pfLib.getPriceForTickerOnDate(
+      ticker,
+      dateStr,
+      historicalData,
+      buildLatestPricesMap(),
+      latestSnapshotDate,
+    );
+    const maxVal =
+      held && isFiniteNum(price) && price > 0 ? (held.shares * price).toFixed(2) : "0";
+    input.value = maxVal;
+  }
+  updateOrderPreview();
+});
+
+document.getElementById("pfOrderForm")?.addEventListener("submit", (e) => {
+  e.preventDefault();
+  executePaperOrder();
+});
+
+document.getElementById("pfSetCashBtn")?.addEventListener("click", () => {
+  const val = Number(document.getElementById("pfInitialCashInput")?.value);
+  if (!isFiniteNum(val) || val < 100) {
+    showPortfolioFeedback("Starting capital must be at least €100.", true);
+    return;
+  }
+  paperPortfolio.initialCash = val;
+  savePaperPortfolio();
+  showPortfolioFeedback(`Starting capital set to €${val.toFixed(0)}.`);
+  renderPortfolioView();
+});
+
+document.getElementById("pfBuyTop10Btn")?.addEventListener("click", () => {
+  const dateStr = document.getElementById("pfDateSelect")?.value || latestSnapshotDate;
+  const top10 = getTop10TickersForDate(dateStr);
+  buyBasketEqualWeight(top10, "Top 10 Basket", dateStr);
+});
+
+document.getElementById("pfBuyWatchlistBtn")?.addEventListener("click", () => {
+  if (!watchlist.size) {
+    showPortfolioFeedback("Star at least one stock on the Screener first.", true);
+    return;
+  }
+  const dateStr = document.getElementById("pfDateSelect")?.value || latestSnapshotDate;
+  buyBasketEqualWeight([...watchlist], "Watchlist Basket", dateStr);
+});
+
+document.getElementById("pfResetBtn")?.addEventListener("click", () => {
+  const pfLib = window.NordnetPortfolio;
+  const initVal = Number(document.getElementById("pfInitialCashInput")?.value) || 10000;
+  paperPortfolio = pfLib
+    ? pfLib.createEmptyPortfolio(initVal)
+    : { version: 1, initialCash: initVal, trades: [] };
+  savePaperPortfolio();
+  updatePortfolioNavBadge();
+  showPortfolioFeedback("Paper portfolio reset.");
+  renderPortfolioView();
+});
+
+document.getElementById("pfExportBtn")?.addEventListener("click", () => {
+  const payload = JSON.stringify(paperPortfolio, null, 2);
+  const blob = new Blob([payload], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `nordnet-paper-portfolio-${latestSnapshotDate || "backup"}.json`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+  showPortfolioFeedback("Exported paper portfolio JSON.");
+});
+
+document.getElementById("pfImportBtn")?.addEventListener("click", () => {
+  document.getElementById("pfImportInput")?.click();
+});
+
+document.getElementById("pfImportInput")?.addEventListener("change", async (e) => {
+  const pfLib = window.NordnetPortfolio;
+  const file = e.target.files?.[0];
+  e.target.value = "";
+  if (!file || !pfLib) return;
+  try {
+    const text = await file.text();
+    const parsed = JSON.parse(text);
+    const validTickers = new Set(masterData.map((s) => s.Ticker));
+    paperPortfolio = pfLib.validateImportedPortfolio(parsed, validTickers);
+    savePaperPortfolio();
+    updatePortfolioNavBadge();
+    renderPortfolioView();
+    showPortfolioFeedback(
+      `Imported ${paperPortfolio.trades.length} trade(s) successfully.`,
+    );
+  } catch (err) {
+    showPortfolioFeedback(err.message || "Failed to import portfolio JSON.", true);
+  }
+});
+
+document.getElementById("pf-holdings-body")?.addEventListener("click", (e) => {
+  const pfLib = window.NordnetPortfolio;
+  const buyMoreBtn = e.target.closest("button[data-pf-buy-more]");
+  if (buyMoreBtn) {
+    e.stopPropagation();
+    const ticker = buyMoreBtn.dataset.pfBuyMore;
+    const sel = document.getElementById("pfTickerSelect");
+    if (sel && ticker) sel.value = ticker;
+    pfSide = "BUY";
+    updateOrderPreview();
+    document.getElementById("pfAmountInput")?.focus();
+    return;
+  }
+
+  const sellAllBtn = e.target.closest("button[data-pf-sell-all]");
+  if (sellAllBtn && pfLib) {
+    e.stopPropagation();
+    const ticker = sellAllBtn.dataset.pfSellAll;
+    const dateStr = latestSnapshotDate || document.getElementById("pfDateSelect")?.value;
+    const state = pfLib.computePortfolioState(
+      paperPortfolio,
+      buildLatestPricesMap(),
+      historicalData,
+      latestSnapshotDate,
+    );
+    const held = state.holdings.find((h) => h.ticker === ticker);
+    if (!held || held.shares <= 0) return;
+    const { price } = pfLib.getPriceForTickerOnDate(
+      ticker,
+      dateStr,
+      historicalData,
+      buildLatestPricesMap(),
+      latestSnapshotDate,
+    );
+    if (!isFiniteNum(price) || price <= 0) {
+      showPortfolioFeedback(`No latest price found for ${ticker}.`, true);
+      return;
+    }
+    paperPortfolio.trades.push({
+      id: `tr_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      date: dateStr,
+      ticker,
+      side: "SELL",
+      shares: held.shares,
+      price,
+      amount: Number((held.shares * price).toFixed(2)),
+    });
+    paperPortfolio.trades = pfLib.sortTradesChronologically(paperPortfolio.trades);
+    savePaperPortfolio();
+    updatePortfolioNavBadge();
+    showPortfolioFeedback(`Sold all ${held.shares.toFixed(3)} ${ticker} @ ${formatPrice(price)}.`);
+    renderPortfolioView();
+    return;
+  }
+
+  const tickerBtn = e.target.closest("button[data-ticker]");
+  if (tickerBtn) {
+    openTrendModal(tickerBtn.dataset.ticker, tickerBtn);
+    return;
+  }
+  const row = e.target.closest("tr[data-ticker]");
+  if (row && row.dataset.ticker) {
+    openTrendModal(
+      row.dataset.ticker,
+      row.querySelector("button[data-ticker]") || row,
+    );
+  }
+});
+
+document.getElementById("pf-trades-body")?.addEventListener("click", (e) => {
+  const delBtn = e.target.closest("button[data-pf-delete-trade]");
+  if (delBtn) {
+    e.stopPropagation();
+    const id = delBtn.dataset.pfDeleteTrade;
+    paperPortfolio.trades = paperPortfolio.trades.filter((t) => t.id !== id);
+    savePaperPortfolio();
+    updatePortfolioNavBadge();
+    showPortfolioFeedback("Removed trade from ledger.");
+    renderPortfolioView();
+    return;
+  }
+
+  const tickerBtn = e.target.closest("button[data-ticker]");
+  if (tickerBtn) {
+    openTrendModal(tickerBtn.dataset.ticker, tickerBtn);
+    return;
+  }
+  const row = e.target.closest("tr[data-ticker]");
+  if (row && row.dataset.ticker) {
+    openTrendModal(
+      row.dataset.ticker,
+      row.querySelector("button[data-ticker]") || row,
+    );
+  }
+});
 
 initDashboard();

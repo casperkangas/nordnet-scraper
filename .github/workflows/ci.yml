@@ -45,4 +45,5 @@ jobs:
       - name: Check dashboard JavaScript syntax
         run: |
           node --check web_dashboard/backtest.js
+          node --check web_dashboard/portfolio.js
           node --check web_dashboard/app.js

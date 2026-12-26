@@ -114,6 +114,15 @@
         >
           Model Backtest
         </button>
+        <button
+          type="button"
+          class="view-tab"
+          data-view="portfolio"
+          aria-selected="false"
+        >
+          Paper Portfolio
+          <span id="nav-portfolio-count" class="view-tab__badge hidden">0</span>
+        </button>
       </nav>
 
       <div id="screenerView" class="view-section">
@@ -265,6 +274,29 @@
             </div>
             <div id="signal-filter-pills" class="signal-pill-group"></div>
           </div>
+        </div>
+      </section>
+
+      <section
+        id="watchlistPerfBar"
+        class="watchlist-perf-bar hidden"
+        aria-label="Watchlist theoretical performance"
+      >
+        <div class="watchlist-perf-bar__left">
+          <label class="checkbox-toggle">
+            <input id="toggleWatchlistPerf" type="checkbox" checked />
+            <span>Show theoretical &ldquo;Since Starred&rdquo; performance</span>
+          </label>
+          <span id="watchlistPerfSummary" class="watchlist-perf-bar__summary"></span>
+        </div>
+        <div class="watchlist-perf-bar__actions">
+          <button
+            id="watchlistPaperBuyBtn"
+            type="button"
+            class="secondary-btn secondary-btn--sm"
+          >
+            &euro; Paper-Buy Watchlist
+          </button>
         </div>
       </section>
 
@@ -705,6 +737,279 @@
         </div>
       </div>
 
+      <div id="portfolioView" class="view-section hidden">
+        <section class="panel" aria-label="Paper Trading Desk">
+          <div class="panel-header">
+            <div class="panel-heading-group">
+              <div class="panel-title-row">
+                <h2 class="panel-title">Paper Trading Desk</h2>
+                <button
+                  type="button"
+                  class="info-btn"
+                  data-tooltip-key="pf_desk"
+                  aria-label="Info about Paper Trading Desk"
+                >
+                  i
+                </button>
+              </div>
+              <p class="panel-subtitle">
+                Simulate buys &amp; sells at today&rsquo;s or historical prices using real daily OMXH closes
+              </p>
+            </div>
+            <div class="toolbar-actions">
+              <button id="pfBuyTop10Btn" type="button" class="secondary-btn secondary-btn--sm">
+                Buy Top 10
+              </button>
+              <button id="pfBuyWatchlistBtn" type="button" class="secondary-btn secondary-btn--sm">
+                Buy Watchlist
+              </button>
+              <button id="pfExportBtn" type="button" class="secondary-btn secondary-btn--sm">
+                Export
+              </button>
+              <button id="pfImportBtn" type="button" class="secondary-btn secondary-btn--sm">
+                Import
+              </button>
+              <input id="pfImportInput" type="file" class="hidden" accept=".json,application/json" />
+              <button id="pfResetBtn" type="button" class="secondary-btn secondary-btn--sm">
+                Reset
+              </button>
+            </div>
+          </div>
+          <div class="panel-body pf-desk-body">
+            <form id="pfOrderForm" class="pf-order-grid">
+              <div class="pf-field">
+                <label for="pfTickerSelect" class="pf-field__label">Stock</label>
+                <select id="pfTickerSelect" class="control-input control-input--select pf-select"></select>
+              </div>
+
+              <div class="pf-field">
+                <span class="pf-field__label">Side</span>
+                <div id="pfSideControls" class="segmented-control" role="group" aria-label="Order side">
+                  <button type="button" class="segmented-btn segmented-btn--active" data-pf-side="BUY">
+                    Buy
+                  </button>
+                  <button type="button" class="segmented-btn" data-pf-side="SELL">
+                    Sell
+                  </button>
+                </div>
+              </div>
+
+              <div class="pf-field">
+                <label for="pfDateSelect" class="pf-field__label">Trade Date</label>
+                <select id="pfDateSelect" class="control-input control-input--select pf-select"></select>
+              </div>
+
+              <div class="pf-field">
+                <label for="pfAmountInput" class="pf-field__label">Amount (&euro;)</label>
+                <div class="pf-amount-wrap">
+                  <input
+                    id="pfAmountInput"
+                    type="number"
+                    min="1"
+                    step="any"
+                    value="1000"
+                    class="control-input pf-amount-input"
+                  />
+                  <button id="pfMaxAmountBtn" type="button" class="secondary-btn secondary-btn--sm">
+                    Max
+                  </button>
+                </div>
+              </div>
+
+              <div class="pf-field pf-field--submit">
+                <button id="pfExecuteTradeBtn" type="submit" class="primary-btn pf-submit-btn">
+                  Execute Buy
+                </button>
+              </div>
+            </form>
+
+            <div class="pf-order-footer">
+              <div class="pf-order-meta">
+                <span id="pfOrderPreview" class="pf-preview-text">-</span>
+                <span id="pfOrderFeedback" class="pf-feedback hidden"></span>
+              </div>
+              <div class="pf-cash-config">
+                <label for="pfInitialCashInput" class="pf-cash-config__label">Starting Capital (&euro;):</label>
+                <input
+                  id="pfInitialCashInput"
+                  type="number"
+                  min="100"
+                  step="100"
+                  value="10000"
+                  class="control-input pf-cash-input"
+                />
+                <button id="pfSetCashBtn" type="button" class="secondary-btn secondary-btn--sm">
+                  Apply
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section aria-label="Paper Portfolio Overview">
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-label-row">
+                <span class="kpi-label">Total Equity</span>
+                <button
+                  type="button"
+                  class="info-btn"
+                  data-tooltip-key="pf_equity"
+                  aria-label="Info about Total Equity"
+                >
+                  i
+                </button>
+              </div>
+              <span id="pf-kpi-equity" class="kpi-value">-</span>
+              <span id="pf-kpi-equity-sub" class="kpi-sub">-</span>
+            </div>
+
+            <div class="kpi-card">
+              <div class="kpi-label-row">
+                <span class="kpi-label">Total P&amp;L</span>
+                <button
+                  type="button"
+                  class="info-btn"
+                  data-tooltip-key="pf_pnl"
+                  aria-label="Info about Total P&L"
+                >
+                  i
+                </button>
+              </div>
+              <span id="pf-kpi-pnl" class="kpi-value">-</span>
+              <span id="pf-kpi-pnl-sub" class="kpi-sub">-</span>
+            </div>
+
+            <div class="kpi-card">
+              <div class="kpi-label-row">
+                <span class="kpi-label">Vs. Equal-Weight Mkt</span>
+                <button
+                  type="button"
+                  class="info-btn"
+                  data-tooltip-key="pf_alpha"
+                  aria-label="Info about Benchmark Comparison"
+                >
+                  i
+                </button>
+              </div>
+              <span id="pf-kpi-alpha" class="kpi-value">-</span>
+              <span id="pf-kpi-alpha-sub" class="kpi-sub">-</span>
+            </div>
+
+            <div class="kpi-card">
+              <div class="kpi-label-row">
+                <span class="kpi-label">Open Positions</span>
+                <button
+                  type="button"
+                  class="info-btn"
+                  data-tooltip-key="pf_positions"
+                  aria-label="Info about Open Positions"
+                >
+                  i
+                </button>
+              </div>
+              <span id="pf-kpi-positions" class="kpi-value kpi-value--accent">-</span>
+              <span id="pf-kpi-positions-sub" class="kpi-sub">-</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel" aria-label="Portfolio Equity Curve">
+          <div class="panel-header">
+            <div class="panel-heading-group">
+              <div class="panel-title-row">
+                <h2 class="panel-title">Portfolio Equity vs. Equal-Weight Market</h2>
+                <button
+                  type="button"
+                  class="info-btn"
+                  data-tooltip-key="pf_curve"
+                  aria-label="Info about Portfolio Equity Curve"
+                >
+                  i
+                </button>
+              </div>
+              <p class="panel-subtitle">
+                Daily mark-to-market value since your first simulated trade compared with equal-weight OMXH
+              </p>
+            </div>
+          </div>
+          <div class="panel-body">
+            <div class="chart-frame">
+              <canvas id="pfEquityChart"></canvas>
+              <div id="pfEquityEmpty" class="chart-empty hidden">
+                Place your first paper trade above (or click &ldquo;Buy Top 10&rdquo;) to start tracking portfolio equity.
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel table-panel" aria-label="Open Holdings">
+          <div class="table-toolbar">
+            <div class="panel-heading-group">
+              <h2 class="panel-title">Open Holdings</h2>
+              <p class="panel-subtitle">
+                Current positions marked to latest scraped prices (click ticker for tear-sheet)
+              </p>
+            </div>
+            <span id="pfHoldingsSummary" class="filter-meta">-</span>
+          </div>
+          <div class="table-shell">
+            <table id="pfHoldingsTable" class="data-table data-table--no-rank">
+              <thead>
+                <tr>
+                  <th class="table-header-cell">Ticker</th>
+                  <th class="table-header-cell">Sector</th>
+                  <th class="table-header-cell table-header-cell--num">Shares</th>
+                  <th class="table-header-cell table-header-cell--num">Avg Cost</th>
+                  <th class="table-header-cell table-header-cell--num">Latest &euro;</th>
+                  <th class="table-header-cell table-header-cell--num">Value &euro;</th>
+                  <th class="table-header-cell table-header-cell--num">Weight</th>
+                  <th class="table-header-cell table-header-cell--num">Unrealized P&amp;L</th>
+                  <th class="table-header-cell table-header-cell--num">Return</th>
+                  <th class="table-header-cell table-header-cell--num">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="pf-holdings-body"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="panel table-panel" aria-label="Trade Ledger">
+          <div class="table-toolbar">
+            <div class="panel-heading-group">
+              <h2 class="panel-title">Trade Ledger</h2>
+              <p class="panel-subtitle">Chronological record of executed simulated orders</p>
+            </div>
+            <span id="pfTradesSummary" class="filter-meta">-</span>
+          </div>
+          <div class="table-shell">
+            <table id="pfTradesTable" class="data-table data-table--no-rank">
+              <thead>
+                <tr>
+                  <th class="table-header-cell">Date</th>
+                  <th class="table-header-cell">Side</th>
+                  <th class="table-header-cell">Ticker</th>
+                  <th class="table-header-cell table-header-cell--num">Shares</th>
+                  <th class="table-header-cell table-header-cell--num">Price &euro;</th>
+                  <th class="table-header-cell table-header-cell--num">Amount &euro;</th>
+                  <th class="table-header-cell table-header-cell--num">Action</th>
+                </tr>
+              </thead>
+              <tbody id="pf-trades-body"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <div class="backtest-note">
+          <strong>Paper Trading Notes:</strong> All trades and Watchlist
+          &ldquo;Since Starred&rdquo; entry snapshots are saved locally in your
+          browser (<code>localStorage</code>) with zero backend account required
+          &mdash; use <strong>Export</strong> / <strong>Import</strong> JSON to back
+          up or share your paper portfolio. Returns reflect price changes only
+          (excluding dividends and brokerage commissions).
+        </div>
+      </div>
+
       <footer class="app-footer">
         <span class="footer-note">
           Scores combine percentile valuation, profitability margins, PERT
@@ -760,6 +1065,13 @@
               aria-pressed="false"
             >
               + Compare
+            </button>
+            <button
+              id="modalPaperBuyBtn"
+              type="button"
+              class="secondary-btn secondary-btn--sm"
+            >
+              &euro; Paper Buy
             </button>
             <button
               id="closeModalBtn"
@@ -960,6 +1272,7 @@
     <div id="floatingTooltip" role="tooltip" class="floating-tooltip hidden"></div>
 
     <script src="./backtest.js" defer></script>
+    <script src="./portfolio.js" defer></script>
     <script src="./app.js" defer></script>
   </body>
 </html>
