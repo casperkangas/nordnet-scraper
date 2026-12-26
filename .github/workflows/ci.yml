@@ -10,8 +10,8 @@ on:
       - "Manual_Analyst_Ratings.xlsx"
       - "requirements*.txt"
       - "pytest.ini"
+      - "web_dashboard/*.js"
       - "web_dashboard/index.html"
-      - "web_dashboard/app.js"
       - "web_dashboard/styles.css"
       - ".github/workflows/**"
   pull_request:
@@ -43,4 +43,6 @@ jobs:
         run: python src/validate_data.py --check-history
 
       - name: Check dashboard JavaScript syntax
-        run: node --check web_dashboard/app.js
+        run: |
+          node --check web_dashboard/backtest.js
+          node --check web_dashboard/app.js

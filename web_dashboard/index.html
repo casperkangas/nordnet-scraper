@@ -97,6 +97,26 @@
         </div>
       </header>
 
+      <nav id="viewNav" class="view-nav" aria-label="Dashboard views">
+        <button
+          type="button"
+          class="view-tab view-tab--active"
+          data-view="screener"
+          aria-selected="true"
+        >
+          Screener
+        </button>
+        <button
+          type="button"
+          class="view-tab"
+          data-view="backtest"
+          aria-selected="false"
+        >
+          Model Backtest
+        </button>
+      </nav>
+
+      <div id="screenerView" class="view-section">
       <section aria-label="Market Overview">
         <div class="kpi-grid">
           <div class="kpi-card">
@@ -389,6 +409,301 @@
           <p class="chart-hint">Click any point to inspect historical trend.</p>
         </div>
       </section>
+      </div>
+
+      <div id="backtestView" class="view-section hidden">
+        <section aria-label="Backtest Configuration">
+          <div class="filter-bar backtest-controls">
+            <div class="bt-control-group">
+              <span class="bt-control-label">Score Model</span>
+              <div
+                id="btScoreControls"
+                class="segmented-control"
+                role="group"
+                aria-label="Backtest score model"
+              >
+                <button
+                  type="button"
+                  class="segmented-btn segmented-btn--active"
+                  data-bt-score="composite"
+                >
+                  Composite Score
+                </button>
+                <button type="button" class="segmented-btn" data-bt-score="value">
+                  Value Score
+                </button>
+              </div>
+            </div>
+
+            <div class="bt-control-group">
+              <span class="bt-control-label">Forward Horizon</span>
+              <div
+                id="btHorizonControls"
+                class="segmented-control"
+                role="group"
+                aria-label="Forward return horizon"
+              >
+                <button type="button" class="segmented-btn" data-bt-horizon="10">10D</button>
+                <button
+                  type="button"
+                  class="segmented-btn segmented-btn--active"
+                  data-bt-horizon="20"
+                >
+                  20D
+                </button>
+                <button type="button" class="segmented-btn" data-bt-horizon="40">40D</button>
+                <button type="button" class="segmented-btn" data-bt-horizon="60">60D</button>
+              </div>
+            </div>
+
+            <div class="bt-control-group">
+              <span class="bt-control-label">Rebalance</span>
+              <div
+                id="btCadenceControls"
+                class="segmented-control"
+                role="group"
+                aria-label="Portfolio rebalance cadence"
+              >
+                <button type="button" class="segmented-btn" data-bt-cadence="10">10D</button>
+                <button
+                  type="button"
+                  class="segmented-btn segmented-btn--active"
+                  data-bt-cadence="20"
+                >
+                  20D
+                </button>
+                <button type="button" class="segmented-btn" data-bt-cadence="40">40D</button>
+              </div>
+            </div>
+
+            <label class="checkbox-toggle">
+              <input id="btFullUniverseToggle" type="checkbox" checked />
+              <span>Full universe (&ge;100 stocks)</span>
+            </label>
+          </div>
+        </section>
+
+        <section aria-label="Model Accuracy Overview">
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-label-row">
+                <span class="kpi-label">Mean Rank IC</span>
+                <button
+                  type="button"
+                  class="info-btn"
+                  data-tooltip-key="bt_ic"
+                  aria-label="Info about Mean Rank IC"
+                >
+                  i
+                </button>
+              </div>
+              <span id="bt-kpi-ic" class="kpi-value">-</span>
+              <span id="bt-kpi-ic-sub" class="kpi-sub">-</span>
+            </div>
+
+            <div class="kpi-card">
+              <div class="kpi-label-row">
+                <span class="kpi-label">Top 10 vs. Bottom 10</span>
+                <button
+                  type="button"
+                  class="info-btn"
+                  data-tooltip-key="bt_spread"
+                  aria-label="Info about Top 10 vs Bottom 10 Spread"
+                >
+                  i
+                </button>
+              </div>
+              <span id="bt-kpi-spread" class="kpi-value">-</span>
+              <span id="bt-kpi-spread-sub" class="kpi-sub">-</span>
+            </div>
+
+            <div class="kpi-card">
+              <div class="kpi-label-row">
+                <span class="kpi-label">Top 10 vs. Market</span>
+                <button
+                  type="button"
+                  class="info-btn"
+                  data-tooltip-key="bt_strategy"
+                  aria-label="Info about Top 10 Rebalanced Strategy"
+                >
+                  i
+                </button>
+              </div>
+              <span id="bt-kpi-strategy" class="kpi-value">-</span>
+              <span id="bt-kpi-strategy-sub" class="kpi-sub">-</span>
+            </div>
+
+            <div class="kpi-card">
+              <div class="kpi-label-row">
+                <span class="kpi-label">Beat Bottom 10 Rate</span>
+                <button
+                  type="button"
+                  class="info-btn"
+                  data-tooltip-key="bt_hitrate"
+                  aria-label="Info about Hit Rate and Window"
+                >
+                  i
+                </button>
+              </div>
+              <span id="bt-kpi-hitrate" class="kpi-value kpi-value--accent">-</span>
+              <span id="bt-kpi-hitrate-sub" class="kpi-sub">-</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel" aria-label="Simulated Strategy Equity Curve">
+          <div class="panel-header">
+            <div class="panel-heading-group">
+              <div class="panel-title-row">
+                <h2 class="panel-title">Simulated &euro;10,000 Rebalanced Portfolios</h2>
+                <button
+                  type="button"
+                  class="info-btn"
+                  data-tooltip-key="bt_equity"
+                  aria-label="Info about Rebalanced Strategy Simulation"
+                >
+                  i
+                </button>
+              </div>
+              <p class="panel-subtitle">
+                Zero-lookahead equal-weight baskets rebalanced periodically vs. equal-weight tracked market
+              </p>
+            </div>
+            <div id="btStrategySummary" class="bt-strategy-pills"></div>
+          </div>
+          <div class="panel-body">
+            <div class="chart-frame">
+              <canvas id="btEquityChart"></canvas>
+              <div id="btEquityEmpty" class="chart-empty hidden">
+                Insufficient overlapping historical dates for strategy simulation.
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <div class="backtest-charts-grid">
+          <section class="panel" aria-label="Forward Return by Score Quintile">
+            <div class="panel-header">
+              <div class="panel-heading-group">
+                <div class="panel-title-row">
+                  <h2 class="panel-title">Forward Return by Score Quintile</h2>
+                  <button
+                    type="button"
+                    class="info-btn"
+                    data-tooltip-key="bt_quintile"
+                    aria-label="Info about Score Quintile Returns"
+                  >
+                    i
+                  </button>
+                </div>
+                <p id="btQuintileSubtitle" class="panel-subtitle">
+                  Average forward return across rolling 20-day windows
+                </p>
+              </div>
+            </div>
+            <div class="panel-body">
+              <div class="chart-frame">
+                <canvas id="btQuintileChart"></canvas>
+                <div id="btQuintileEmpty" class="chart-empty hidden">
+                  Not enough historical dates for this horizon.
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel" aria-label="Rolling Rank IC Over Time">
+            <div class="panel-header">
+              <div class="panel-heading-group">
+                <div class="panel-title-row">
+                  <h2 class="panel-title">Rolling Rank IC Over Time</h2>
+                  <button
+                    type="button"
+                    class="info-btn"
+                    data-tooltip-key="bt_rolling_ic"
+                    aria-label="Info about Rolling Rank IC"
+                  >
+                    i
+                  </button>
+                </div>
+                <p class="panel-subtitle">
+                  Spearman correlation between score and subsequent forward returns
+                </p>
+              </div>
+            </div>
+            <div class="panel-body">
+              <div class="chart-frame">
+                <canvas id="btRollingIcChart"></canvas>
+                <div id="btRollingIcEmpty" class="chart-empty hidden">
+                  Not enough historical dates for rolling IC calculation.
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <section class="panel table-panel" aria-label="Top-10 Pick Report Card">
+          <div class="table-toolbar">
+            <div class="panel-heading-group">
+              <div class="panel-title-row">
+                <h2 class="panel-title">Top-10 Pick Report Card</h2>
+                <button
+                  type="button"
+                  class="info-btn"
+                  data-tooltip-key="bt_picks"
+                  aria-label="Info about Top-10 Pick Report Card"
+                >
+                  i
+                </button>
+              </div>
+              <p class="panel-subtitle">
+                Entry-to-latest performance for stocks ranked inside Top 10 (click any row for tear-sheet)
+              </p>
+            </div>
+            <div class="toolbar-actions">
+              <span id="btPicksSummary" class="filter-meta">-</span>
+              <div
+                id="btPickFilterControls"
+                class="segmented-control"
+                role="group"
+                aria-label="Pick filter"
+              >
+                <button
+                  type="button"
+                  class="segmented-btn segmented-btn--active"
+                  data-bt-pick-filter="min5"
+                >
+                  &ge; 5 Days
+                </button>
+                <button type="button" class="segmented-btn" data-bt-pick-filter="all">
+                  All Entries
+                </button>
+                <button type="button" class="segmented-btn" data-bt-pick-filter="current">
+                  Current Top 10
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="table-shell">
+            <table id="btPicksTable" class="data-table data-table--no-rank">
+              <thead id="bt-picks-head"></thead>
+              <tbody id="bt-picks-body"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <div class="backtest-note">
+          <strong>Backtest Methodology &amp; Caveats:</strong> Returns reflect
+          <strong>price appreciation only</strong> (cash dividends excluded, which
+          understates high-yield value stocks), exclude transaction costs, and cover
+          the currently tracked active OMXH universe (survivorship bias for
+          previously delisted tickers). Historical scores reflect point-in-time
+          scraped fundamentals and analyst ratings re-evaluated under the latest
+          Phase B2 quantitative formula across active trading dates. Fundamental
+          value signals typically play out over 6–12+ months, so accuracy statistics
+          grow stronger as more trading sessions accumulate.
+        </div>
+      </div>
 
       <footer class="app-footer">
         <span class="footer-note">
@@ -644,6 +959,7 @@
 
     <div id="floatingTooltip" role="tooltip" class="floating-tooltip hidden"></div>
 
+    <script src="./backtest.js" defer></script>
     <script src="./app.js" defer></script>
   </body>
 </html>

@@ -20,6 +20,18 @@ let compareChartInstance = null;
 let activeCompareRange = "ALL";
 let activeCompareMode = "indexed";
 let compositeBreakdownByTicker = new Map();
+let activeView = "screener";
+let btScoreKey = "composite";
+let btHorizon = 20;
+let btCadence = 20;
+let btFullUniverseOnly = true;
+let btPickFilter = "min5";
+let btPickSortKey = "returnPct";
+let btPickSortAsc = false;
+let btEquityChartInstance = null;
+let btQuintileChartInstance = null;
+let btRollingIcChartInstance = null;
+let btCachedPicks = [];
 let lastModalTrigger = null;
 let activeTooltipTrigger = null;
 
@@ -252,6 +264,46 @@ const METRIC_META = {
   table_screener: {
     label: "Screener Matrix",
     desc: "Full quantitative screener with sticky Rank & Ticker columns. Click any column header to sort, or click any stock row to inspect its multi-month history.",
+    uiOnly: true,
+  },
+  bt_ic: {
+    label: "Mean Rank IC",
+    desc: "Average cross-sectional Spearman rank correlation between model score and subsequent forward return across rolling windows (+0.05 to +0.15 is meaningful positive signal).",
+    uiOnly: true,
+  },
+  bt_spread: {
+    label: "Top 10 vs. Bottom 10 Spread",
+    desc: "Average forward return gap between the highest-scoring 10 stocks and lowest-scoring 10 stocks over the chosen horizon.",
+    uiOnly: true,
+  },
+  bt_strategy: {
+    label: "Top 10 Strategy vs. Market",
+    desc: "Cumulative return difference between the periodically rebalanced Top 10 portfolio and the equal-weight tracked market.",
+    uiOnly: true,
+  },
+  bt_hitrate: {
+    label: "Beat Bottom 10 Rate",
+    desc: "Percentage of rolling forward windows where Top 10 picks outperformed Bottom 10 picks (with Beat-Market rate shown underneath).",
+    uiOnly: true,
+  },
+  bt_equity: {
+    label: "Simulated Rebalanced Portfolios",
+    desc: "Tracks €10,000 invested with zero look-ahead across equal-weight Top 10, Top 20, All Tracked Market, and Bottom 10 baskets rebalanced at each interval.",
+    uiOnly: true,
+  },
+  bt_quintile: {
+    label: "Score Quintile Returns",
+    desc: "Splits the universe on each date into 5 equal buckets (Q1 lowest score to Q5 highest score) and plots average forward return.",
+    uiOnly: true,
+  },
+  bt_rolling_ic: {
+    label: "Rolling Rank IC",
+    desc: "Chronological Spearman rank correlation across every starting date with sufficient forward history; green bars indicate positive predictive ordering.",
+    uiOnly: true,
+  },
+  bt_picks: {
+    label: "Top-10 Pick Report Card",
+    desc: "Follows every stock from the first active date it entered the Top 10 through its latest price, compared against an equal-weight market return over the exact same dates.",
     uiOnly: true,
   },
 
@@ -655,6 +707,9 @@ if (themeToggle) {
     const compareModal = document.getElementById("compareModal");
     if (compareModal && !compareModal.classList.contains("hidden")) {
       renderCompareChart();
+    }
+    if (activeView === "backtest" && masterData.length) {
+      renderBacktestView();
     }
   });
 }
@@ -2661,6 +2716,10 @@ async function initDashboard() {
     buildColumnToggles();
     populateIndustryDropdown(masterData);
     applyFilters();
+
+    if (window.location.hash === "#backtest") {
+      setActiveView("backtest", false);
+    }
   } catch (error) {
     console.error("Error loading data:", error);
     document.getElementById("table-body").innerHTML = `
@@ -3921,6 +3980,697 @@ document
     if (!ticker) return;
     closeCompareModal();
     openTrendModal(ticker);
+  });
+
+// --- PHASE C1: MODEL BACKTEST & ACCURACY VIEW ---
+const horizontalLinePlugin = {
+  id: "horizontalLinePlugin",
+  afterDatasetsDraw(chart) {
+    const cfg = chart.options?.plugins?.horizontalLine;
+    if (!cfg || !chart.chartArea || !chart.scales?.y) return;
+    const yScale = chart.scales.y;
+    const val = cfg.value;
+    if (!isFiniteNum(val) || val < yScale.min || val > yScale.max) return;
+    const { ctx, chartArea } = chart;
+    const yPixel = yScale.getPixelForValue(val);
+    ctx.save();
+    ctx.beginPath();
+    ctx.setLineDash(cfg.dash || [5, 4]);
+    ctx.lineWidth = 1.25;
+    ctx.strokeStyle = cfg.color || getThemeColor("--border-strong") || "#64748b";
+    ctx.moveTo(chartArea.left, yPixel);
+    ctx.lineTo(chartArea.right, yPixel);
+    ctx.stroke();
+    if (cfg.label) {
+      ctx.font = "600 10px system-ui, -apple-system, sans-serif";
+      ctx.fillStyle = cfg.color || getThemeColor("--text-faint") || "#64748b";
+      ctx.textAlign = "right";
+      ctx.textBaseline = "bottom";
+      ctx.fillText(cfg.label, chartArea.right - 6, yPixel - 3);
+    }
+    ctx.restore();
+  },
+};
+
+function updateBacktestControlsUI() {
+  document
+    .querySelectorAll("#btScoreControls button[data-bt-score]")
+    .forEach((btn) => {
+      btn.classList.toggle(
+        "segmented-btn--active",
+        btn.dataset.btScore === btScoreKey,
+      );
+    });
+  document
+    .querySelectorAll("#btHorizonControls button[data-bt-horizon]")
+    .forEach((btn) => {
+      btn.classList.toggle(
+        "segmented-btn--active",
+        Number(btn.dataset.btHorizon) === btHorizon,
+      );
+    });
+  document
+    .querySelectorAll("#btCadenceControls button[data-bt-cadence]")
+    .forEach((btn) => {
+      btn.classList.toggle(
+        "segmented-btn--active",
+        Number(btn.dataset.btCadence) === btCadence,
+      );
+    });
+  document
+    .querySelectorAll("#btPickFilterControls button[data-bt-pick-filter]")
+    .forEach((btn) => {
+      btn.classList.toggle(
+        "segmented-btn--active",
+        btn.dataset.btPickFilter === btPickFilter,
+      );
+    });
+  const fullToggle = document.getElementById("btFullUniverseToggle");
+  if (fullToggle) {
+    fullToggle.checked = btFullUniverseOnly;
+  }
+}
+
+function setSignedKpiClass(el, value) {
+  if (!el) return;
+  el.classList.remove("kpi-value--success", "kpi-value--danger", "kpi-value--accent");
+  if (!isFiniteNum(value)) return;
+  if (value > 0) el.classList.add("kpi-value--success");
+  else if (value < 0) el.classList.add("kpi-value--danger");
+}
+
+function renderBtEquityChart(strategy) {
+  const canvas = document.getElementById("btEquityChart");
+  const emptyEl = document.getElementById("btEquityEmpty");
+  const pillsEl = document.getElementById("btStrategySummary");
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+
+  if (btEquityChartInstance) {
+    btEquityChartInstance.destroy();
+    btEquityChartInstance = null;
+  }
+
+  if (!strategy || !strategy.dates.length) {
+    canvas.classList.add("hidden");
+    emptyEl?.classList.remove("hidden");
+    if (pillsEl) pillsEl.innerHTML = "";
+    return;
+  }
+
+  canvas.classList.remove("hidden");
+  emptyEl?.classList.add("hidden");
+
+  const specs = [
+    { key: "top10", label: "Top 10", color: "#10b981", dash: undefined, width: 2.5 },
+    { key: "top20", label: "Top 20", color: "#3b82f6", dash: undefined, width: 2 },
+    { key: "market", label: "Market (EW)", color: "#94a3b8", dash: [5, 4], width: 2 },
+    { key: "bottom10", label: "Bottom 10", color: "#ef4444", dash: undefined, width: 2 },
+  ];
+
+  if (pillsEl) {
+    pillsEl.innerHTML = specs
+      .map((sp) => {
+        const sum = strategy.summary[sp.key];
+        if (!sum) return "";
+        const retText = formatPercent(sum.totalReturnPct, 1, true);
+        const ddText = formatPercent(sum.maxDrawdownPct, 1);
+        return `
+          <span class="bt-pill" title="Max drawdown: ${escapeHtml(ddText)}">
+            <span class="bt-pill__dot" style="background:${sp.color}"></span>
+            <span class="bt-pill__label">${escapeHtml(sp.label)}:</span>
+            <span class="bt-pill__val">€${Math.round(sum.finalValue).toLocaleString("en-US")} (${escapeHtml(retText)})</span>
+          </span>`;
+      })
+      .join("");
+  }
+
+  const textColor = getThemeColor("--chart-tick");
+  const gridColor = getThemeColor("--chart-grid");
+  const legendColor = getThemeColor("--chart-legend");
+  const pointRad = strategy.dates.length > 40 ? 0 : 2;
+
+  btEquityChartInstance = new Chart(ctx, {
+    type: "line",
+    data: {
+      labels: strategy.dates,
+      datasets: specs.map((sp) => ({
+        label: sp.label,
+        data: strategy.series[sp.key],
+        borderColor: sp.color,
+        backgroundColor: sp.color,
+        borderWidth: sp.width,
+        borderDash: sp.dash,
+        pointRadius: pointRad,
+        pointHoverRadius: 5,
+        tension: 0.15,
+        fill: false,
+      })),
+    },
+    plugins: [horizontalLinePlugin],
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: "index", intersect: false },
+      plugins: {
+        horizontalLine: { value: 10000, label: "€10,000 Start", dash: [4, 4] },
+        legend: {
+          labels: {
+            color: legendColor,
+            usePointStyle: true,
+            boxWidth: 8,
+            boxHeight: 8,
+          },
+        },
+        tooltip: {
+          ...getTooltipConfig(),
+          callbacks: {
+            label: (context) => {
+              const label = context.dataset.label || "";
+              const val = context.parsed.y;
+              if (!isFiniteNum(val)) return `${label}: -`;
+              const pct = ((val - 10000) / 10000) * 100;
+              return `${label}: €${Math.round(val).toLocaleString("en-US")} (${pct >= 0 ? "+" : ""}${pct.toFixed(1)}%)`;
+            },
+          },
+        },
+      },
+      scales: {
+        x: {
+          ticks: { color: textColor, maxTicksLimit: 10 },
+          grid: { color: gridColor },
+        },
+        y: {
+          ticks: {
+            color: textColor,
+            callback: (val) => `€${Math.round(val).toLocaleString("en-US")}`,
+          },
+          grid: { color: gridColor },
+        },
+      },
+    },
+  });
+}
+
+function renderBtQuintileChart(analysis) {
+  const canvas = document.getElementById("btQuintileChart");
+  const emptyEl = document.getElementById("btQuintileEmpty");
+  const subtitleEl = document.getElementById("btQuintileSubtitle");
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+
+  if (btQuintileChartInstance) {
+    btQuintileChartInstance.destroy();
+    btQuintileChartInstance = null;
+  }
+
+  if (subtitleEl) {
+    subtitleEl.textContent = `Average forward return across ${analysis?.windowCount || 0} rolling ${btHorizon}-day windows`;
+  }
+
+  const quintiles = analysis?.quintiles || [];
+  if (!analysis || analysis.windowCount === 0 || !quintiles.some((q) => isFiniteNum(q.avgReturn))) {
+    canvas.classList.add("hidden");
+    emptyEl?.classList.remove("hidden");
+    return;
+  }
+
+  canvas.classList.remove("hidden");
+  emptyEl?.classList.add("hidden");
+
+  const textColor = getThemeColor("--chart-tick");
+  const gridColor = getThemeColor("--chart-grid");
+
+  btQuintileChartInstance = new Chart(ctx, {
+    type: "bar",
+    data: {
+      labels: quintiles.map((q) => q.label),
+      datasets: [
+        {
+          label: `Avg ${btHorizon}D Forward Return`,
+          data: quintiles.map((q) =>
+            isFiniteNum(q.avgReturn) ? Number(q.avgReturn.toFixed(2)) : null,
+          ),
+          backgroundColor: quintiles.map((q) =>
+            isFiniteNum(q.avgReturn) && q.avgReturn >= 0
+              ? "rgba(16, 185, 129, 0.8)"
+              : "rgba(239, 68, 68, 0.8)",
+          ),
+          borderRadius: 4,
+        },
+      ],
+    },
+    plugins: [horizontalLinePlugin],
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        horizontalLine: isFiniteNum(analysis.avgMarket)
+          ? {
+              value: analysis.avgMarket,
+              label: `Mkt ${formatPercent(analysis.avgMarket, 2, true)}`,
+              color: "#3b82f6",
+              dash: [5, 4],
+            }
+          : null,
+        legend: { display: false },
+        tooltip: {
+          ...getTooltipConfig(),
+          callbacks: {
+            label: (context) => {
+              const v = context.parsed.y;
+              return isFiniteNum(v)
+                ? `Avg ${btHorizon}D Return: ${formatPercent(v, 2, true)}`
+                : "-";
+            },
+          },
+        },
+      },
+      scales: {
+        x: {
+          ticks: { color: textColor },
+          grid: { display: false },
+        },
+        y: {
+          ticks: {
+            color: textColor,
+            callback: (val) => `${val > 0 ? "+" : ""}${val}%`,
+          },
+          grid: { color: gridColor },
+        },
+      },
+    },
+  });
+}
+
+function renderBtRollingIcChart(analysis) {
+  const canvas = document.getElementById("btRollingIcChart");
+  const emptyEl = document.getElementById("btRollingIcEmpty");
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+
+  if (btRollingIcChartInstance) {
+    btRollingIcChartInstance.destroy();
+    btRollingIcChartInstance = null;
+  }
+
+  const pts = (analysis?.rolling || []).filter((r) => isFiniteNum(r.ic));
+  if (!pts.length) {
+    canvas.classList.add("hidden");
+    emptyEl?.classList.remove("hidden");
+    return;
+  }
+
+  canvas.classList.remove("hidden");
+  emptyEl?.classList.add("hidden");
+
+  const textColor = getThemeColor("--chart-tick");
+  const gridColor = getThemeColor("--chart-grid");
+
+  btRollingIcChartInstance = new Chart(ctx, {
+    type: "bar",
+    data: {
+      labels: pts.map((r) => r.date),
+      datasets: [
+        {
+          label: "Spearman Rank IC",
+          data: pts.map((r) => Number(r.ic.toFixed(3))),
+          backgroundColor: pts.map((r) =>
+            r.ic >= 0 ? "rgba(16, 185, 129, 0.78)" : "rgba(239, 68, 68, 0.78)",
+          ),
+          borderRadius: 2,
+        },
+      ],
+    },
+    plugins: [horizontalLinePlugin],
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        horizontalLine: { value: 0, dash: [3, 3] },
+        legend: { display: false },
+        tooltip: {
+          ...getTooltipConfig(),
+          callbacks: {
+            title: (items) => {
+              const idx = items[0]?.dataIndex;
+              if (idx === undefined) return "";
+              const r = pts[idx];
+              return `${r.date} → ${r.endDate} (${r.count} stocks)`;
+            },
+            label: (context) => {
+              const idx = context.dataIndex;
+              const r = pts[idx];
+              return [
+                `Rank IC: ${r.ic >= 0 ? "+" : ""}${r.ic.toFixed(3)}`,
+                `Top 10 Fwd: ${formatPercent(r.top10, 2, true)} · Mkt: ${formatPercent(r.market, 2, true)}`,
+                `Bottom 10 Fwd: ${formatPercent(r.bottom10, 2, true)}`,
+              ];
+            },
+          },
+        },
+      },
+      scales: {
+        x: {
+          ticks: { color: textColor, maxTicksLimit: 10 },
+          grid: { display: false },
+        },
+        y: {
+          ticks: {
+            color: textColor,
+            callback: (val) => `${val > 0 ? "+" : ""}${Number(val).toFixed(2)}`,
+          },
+          grid: { color: gridColor },
+        },
+      },
+    },
+  });
+}
+
+function renderBtPicksTable() {
+  const thead = document.getElementById("bt-picks-head");
+  const tbody = document.getElementById("bt-picks-body");
+  if (!thead || !tbody) return;
+
+  const cols = [
+    { key: "ticker", label: "Ticker", num: false },
+    { key: "industry", label: "Sector", num: false },
+    { key: "firstEntryDate", label: "First Top 10", num: false },
+    { key: "daysInTopN", label: "Days", num: true },
+    { key: "latestRank", label: "Now Rank", num: true },
+    { key: "entryPrice", label: "Entry €", num: true },
+    { key: "latestPrice", label: "Latest €", num: true },
+    { key: "returnPct", label: "Return", num: true },
+    { key: "marketReturnPct", label: "Mkt Return", num: true },
+    { key: "alphaPct", label: "Alpha", num: true },
+    { key: "peakReturnPct", label: "Peak Gain", num: true },
+  ];
+
+  thead.innerHTML = `<tr>${cols
+    .map((c) => {
+      let arrow = "";
+      let ariaSort = "none";
+      if (btPickSortKey === c.key) {
+        arrow = `<span class="sort-indicator">${btPickSortAsc ? "▲" : "▼"}</span>`;
+        ariaSort = btPickSortAsc ? "ascending" : "descending";
+      }
+      return `
+        <th aria-sort="${ariaSort}" class="table-header-cell${c.num ? " table-header-cell--num" : ""}">
+          <div class="th-inner">
+            <button type="button" class="th-sort-btn" data-bt-sort="${escapeHtml(c.key)}">${escapeHtml(c.label)}${arrow}</button>
+          </div>
+        </th>`;
+    })
+    .join("")}</tr>`;
+
+  if (!btCachedPicks.length) {
+    tbody.innerHTML = `<tr><td colspan="${cols.length}" class="table-empty">No historical Top-10 picks match the current filter.</td></tr>`;
+    return;
+  }
+
+  const sorted = [...btCachedPicks].sort((a, b) => {
+    const va = a[btPickSortKey];
+    const vb = b[btPickSortKey];
+    const ma = va === null || va === undefined || Number.isNaN(va);
+    const mb = vb === null || vb === undefined || Number.isNaN(vb);
+    if (ma && mb) return 0;
+    if (ma) return 1;
+    if (mb) return -1;
+    let cmp = 0;
+    if (typeof va === "string" && typeof vb === "string") {
+      cmp = btPickSortAsc ? va.localeCompare(vb) : vb.localeCompare(va);
+    } else {
+      cmp = btPickSortAsc ? va - vb : vb - va;
+    }
+    return cmp !== 0 ? cmp : String(a.ticker).localeCompare(String(b.ticker));
+  });
+
+  tbody.innerHTML = sorted
+    .map((p) => {
+      const safeTicker = escapeHtml(p.ticker);
+      const activeBadge = p.isCurrentlyTopN
+        ? '<span class="bt-active-pill">Active</span>'
+        : "";
+      const color = INDUSTRY_COLORS[p.industry] || "#64748b";
+      const sectorHtml =
+        p.industry && p.industry !== "-"
+          ? `<span class="industry-cell"><span class="industry-dot" style="background:${color}"></span>${escapeHtml(p.industry)}</span>`
+          : "-";
+      const retCls = p.returnPct > 0 ? " upside--pos" : p.returnPct < 0 ? " upside--neg" : "";
+      const alphaCls = isFiniteNum(p.alphaPct)
+        ? p.alphaPct > 0
+          ? " upside--pos"
+          : p.alphaPct < 0
+            ? " upside--neg"
+            : ""
+        : "";
+      const peakCls = p.peakReturnPct > 0 ? " upside--pos" : p.peakReturnPct < 0 ? " upside--neg" : "";
+      return `
+        <tr class="table-row" data-ticker="${safeTicker}">
+          <td class="table-cell"><button type="button" class="ticker-link" data-ticker="${safeTicker}">${safeTicker}</button>${activeBadge}</td>
+          <td class="table-cell">${sectorHtml}</td>
+          <td class="table-cell">${escapeHtml(p.firstEntryDate)}</td>
+          <td class="table-cell table-cell--num">${p.daysInTopN}</td>
+          <td class="table-cell table-cell--num">${p.latestRank !== null ? `#${p.latestRank}` : "-"}</td>
+          <td class="table-cell table-cell--num">${escapeHtml(formatPrice(p.entryPrice))}</td>
+          <td class="table-cell table-cell--num">${escapeHtml(formatPrice(p.latestPrice))}</td>
+          <td class="table-cell table-cell--num table-cell--strong${retCls}">${escapeHtml(formatPercent(p.returnPct, 1, true))}</td>
+          <td class="table-cell table-cell--num">${isFiniteNum(p.marketReturnPct) ? escapeHtml(formatPercent(p.marketReturnPct, 1, true)) : "-"}</td>
+          <td class="table-cell table-cell--num table-cell--strong${alphaCls}">${isFiniteNum(p.alphaPct) ? escapeHtml(formatPercent(p.alphaPct, 1, true)) : "-"}</td>
+          <td class="table-cell table-cell--num${peakCls}">${escapeHtml(formatPercent(p.peakReturnPct, 1, true))}</td>
+        </tr>`;
+    })
+    .join("");
+}
+
+function renderBacktestView() {
+  const btLib = window.NordnetBacktest;
+  if (!btLib) return;
+
+  updateBacktestControlsUI();
+
+  const matrix = btLib.buildBacktestMatrix(
+    historicalData,
+    btFullUniverseOnly ? 100 : 1,
+  );
+  const analysis = btLib.runForwardHorizonAnalysis(matrix, {
+    scoreKey: btScoreKey,
+    horizon: btHorizon,
+  });
+  const strategy = btLib.runRebalancedStrategy(matrix, {
+    scoreKey: btScoreKey,
+    cadence: btCadence,
+    initialCapital: 10000,
+  });
+
+  const stockMap = new Map(masterData.map((s) => [s.Ticker, s]));
+  const report = btLib.buildTopPickReportCard(matrix, stockMap, {
+    scoreKey: btScoreKey,
+    topN: 10,
+    minDays: btPickFilter === "min5" ? 5 : 1,
+    activeOnly: btPickFilter === "current",
+  });
+  btCachedPicks = report.picks;
+
+  // Populate 4 KPI cards
+  const icEl = document.getElementById("bt-kpi-ic");
+  const icSub = document.getElementById("bt-kpi-ic-sub");
+  if (icEl && icSub) {
+    if (isFiniteNum(analysis.meanIC)) {
+      const sign = analysis.meanIC > 0 ? "+" : "";
+      icEl.textContent = `${sign}${analysis.meanIC.toFixed(3)}`;
+      setSignedKpiClass(icEl, analysis.meanIC);
+      icSub.textContent = `${Math.round(analysis.positiveICRate ?? 0)}% positive windows (${analysis.windowCount} × ${btHorizon}D)`;
+    } else {
+      icEl.textContent = "-";
+      icSub.textContent = "Not enough windows";
+    }
+  }
+
+  const spreadEl = document.getElementById("bt-kpi-spread");
+  const spreadSub = document.getElementById("bt-kpi-spread-sub");
+  if (spreadEl && spreadSub) {
+    if (isFiniteNum(analysis.topBottomSpread)) {
+      spreadEl.textContent = formatPercent(analysis.topBottomSpread, 2, true);
+      setSignedKpiClass(spreadEl, analysis.topBottomSpread);
+      spreadSub.textContent = `Top10 ${formatPercent(analysis.avgTop10, 2, true)} vs Bot10 ${formatPercent(analysis.avgBottom10, 2, true)}`;
+    } else {
+      spreadEl.textContent = "-";
+      spreadSub.textContent = "Not enough windows";
+    }
+  }
+
+  const stratEl = document.getElementById("bt-kpi-strategy");
+  const stratSub = document.getElementById("bt-kpi-strategy-sub");
+  const t10Sum = strategy.summary?.top10;
+  const mktSum = strategy.summary?.market;
+  if (stratEl && stratSub) {
+    if (t10Sum && mktSum) {
+      const excess = t10Sum.totalReturnPct - mktSum.totalReturnPct;
+      stratEl.textContent = formatPercent(excess, 2, true);
+      setSignedKpiClass(stratEl, excess);
+      stratSub.textContent = `Top10 ${formatPercent(t10Sum.totalReturnPct, 2, true)} vs Mkt ${formatPercent(mktSum.totalReturnPct, 2, true)} (${strategy.dates.length}d)`;
+    } else {
+      stratEl.textContent = "-";
+      stratSub.textContent = "Not enough dates";
+    }
+  }
+
+  const hitEl = document.getElementById("bt-kpi-hitrate");
+  const hitSub = document.getElementById("bt-kpi-hitrate-sub");
+  if (hitEl && hitSub) {
+    if (isFiniteNum(analysis.beatBottomRate)) {
+      hitEl.textContent = `${analysis.beatBottomRate.toFixed(0)}%`;
+      hitSub.textContent = `Beat Market: ${Math.round(analysis.beatMarketRate ?? 0)}% · ${matrix.dates[0]} → ${matrix.dates[matrix.dates.length - 1]}`;
+    } else {
+      hitEl.textContent = "-";
+      hitSub.textContent = "Not enough windows";
+    }
+  }
+
+  const picksSummaryEl = document.getElementById("btPicksSummary");
+  if (picksSummaryEl) {
+    const sm = report.summary;
+    const avgAlphaText = isFiniteNum(sm.avgAlphaPct)
+      ? formatPercent(sm.avgAlphaPct, 1, true)
+      : "-";
+    picksSummaryEl.textContent = `${sm.total} stocks · ${sm.beatMarketCount}/${sm.total} beat market · Avg alpha ${avgAlphaText}`;
+  }
+
+  renderBtEquityChart(strategy);
+  renderBtQuintileChart(analysis);
+  renderBtRollingIcChart(analysis);
+  renderBtPicksTable();
+}
+
+function setActiveView(viewName, updateHash = true) {
+  const normalized = viewName === "backtest" ? "backtest" : "screener";
+  activeView = normalized;
+
+  const screenerEl = document.getElementById("screenerView");
+  const backtestEl = document.getElementById("backtestView");
+  if (screenerEl) screenerEl.classList.toggle("hidden", normalized !== "screener");
+  if (backtestEl) backtestEl.classList.toggle("hidden", normalized !== "backtest");
+
+  document.querySelectorAll("#viewNav button[data-view]").forEach((btn) => {
+    const active = btn.dataset.view === normalized;
+    btn.classList.toggle("view-tab--active", active);
+    btn.setAttribute("aria-selected", String(active));
+  });
+
+  if (updateHash) {
+    const targetHash = normalized === "backtest" ? "#backtest" : "#screener";
+    if (window.location.hash !== targetHash && window.history?.replaceState) {
+      window.history.replaceState(null, "", targetHash);
+    }
+  }
+
+  if (normalized === "backtest") {
+    if (masterData.length) {
+      renderBacktestView();
+    }
+  } else {
+    chartInstance?.resize();
+    riskRewardChartInstance?.resize();
+  }
+}
+
+document.getElementById("viewNav")?.addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-view]");
+  if (!btn) return;
+  setActiveView(btn.dataset.view);
+});
+
+window.addEventListener("hashchange", () => {
+  if (window.location.hash === "#backtest") {
+    setActiveView("backtest", false);
+  } else if (window.location.hash === "#screener" || !window.location.hash) {
+    setActiveView("screener", false);
+  }
+});
+
+document
+  .getElementById("btScoreControls")
+  ?.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-bt-score]");
+    if (!btn) return;
+    btScoreKey = btn.dataset.btScore === "value" ? "value" : "composite";
+    renderBacktestView();
+  });
+
+document
+  .getElementById("btHorizonControls")
+  ?.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-bt-horizon]");
+    if (!btn) return;
+    const val = Number(btn.dataset.btHorizon);
+    if ([10, 20, 40, 60].includes(val)) {
+      btHorizon = val;
+      renderBacktestView();
+    }
+  });
+
+document
+  .getElementById("btCadenceControls")
+  ?.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-bt-cadence]");
+    if (!btn) return;
+    const val = Number(btn.dataset.btCadence);
+    if ([10, 20, 40].includes(val)) {
+      btCadence = val;
+      renderBacktestView();
+    }
+  });
+
+document
+  .getElementById("btFullUniverseToggle")
+  ?.addEventListener("change", (e) => {
+    btFullUniverseOnly = Boolean(e.target.checked);
+    renderBacktestView();
+  });
+
+document
+  .getElementById("btPickFilterControls")
+  ?.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-bt-pick-filter]");
+    if (!btn) return;
+    const f = btn.dataset.btPickFilter;
+    if (f === "min5" || f === "all" || f === "current") {
+      btPickFilter = f;
+      renderBacktestView();
+    }
+  });
+
+document
+  .getElementById("bt-picks-head")
+  ?.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-bt-sort]");
+    if (!btn) return;
+    const key = btn.dataset.btSort;
+    if (btPickSortKey === key) {
+      btPickSortAsc = !btPickSortAsc;
+    } else {
+      btPickSortKey = key;
+      btPickSortAsc = key === "ticker" || key === "industry" || key === "latestRank";
+    }
+    renderBtPicksTable();
+  });
+
+document
+  .getElementById("bt-picks-body")
+  ?.addEventListener("click", (e) => {
+    const tickerBtn = e.target.closest("button[data-ticker]");
+    if (tickerBtn) {
+      openTrendModal(tickerBtn.dataset.ticker, tickerBtn);
+      return;
+    }
+    const row = e.target.closest("tr[data-ticker]");
+    if (row && row.dataset.ticker) {
+      openTrendModal(
+        row.dataset.ticker,
+        row.querySelector("button[data-ticker]") || row,
+      );
+    }
   });
 
 initDashboard();
