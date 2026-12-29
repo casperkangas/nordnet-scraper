@@ -11,6 +11,7 @@ on:
       - "requirements*.txt"
       - "pytest.ini"
       - "web_dashboard/*.js"
+      - "web_dashboard/data/web_weekly_reports.json"
       - "web_dashboard/index.html"
       - "web_dashboard/styles.css"
       - ".github/workflows/**"
@@ -46,4 +47,5 @@ jobs:
         run: |
           node --check web_dashboard/backtest.js
           node --check web_dashboard/portfolio.js
+          node --check web_dashboard/weekly_brief.js
           node --check web_dashboard/app.js

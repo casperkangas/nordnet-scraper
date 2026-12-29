@@ -123,6 +123,15 @@
           Paper Portfolio
           <span id="nav-portfolio-count" class="view-tab__badge hidden">0</span>
         </button>
+        <button
+          type="button"
+          class="view-tab"
+          data-view="weekly"
+          aria-selected="false"
+        >
+          Weekly AI Brief
+          <span id="nav-weekly-badge" class="view-tab__badge hidden"></span>
+        </button>
       </nav>
 
       <div id="screenerView" class="view-section">
@@ -1047,6 +1056,356 @@
         </div>
       </div>
 
+      <div id="weeklyView" class="view-section hidden">
+        <section aria-label="Weekly AI Brief Edition Controls">
+          <div class="filter-bar backtest-controls">
+            <div class="bt-control-group">
+              <span class="bt-control-label">Edition</span>
+              <div class="wb-edition-nav">
+                <select
+                  id="wbEditionSelect"
+                  class="control-input control-input--select wb-select"
+                  aria-label="Select weekly brief edition"
+                ></select>
+                <button
+                  id="wbPrevBtn"
+                  type="button"
+                  class="secondary-btn secondary-btn--sm"
+                  aria-label="Older edition"
+                >
+                  &larr; Older
+                </button>
+                <button
+                  id="wbNextBtn"
+                  type="button"
+                  class="secondary-btn secondary-btn--sm"
+                  aria-label="Newer edition"
+                >
+                  Newer &rarr;
+                </button>
+              </div>
+            </div>
+            <span id="wbMetaText" class="filter-meta">-</span>
+          </div>
+        </section>
+
+        <section id="wbEmptyState" class="panel wb-empty-panel hidden" aria-live="polite">
+          No weekly AI brief editions have been published yet. The next scheduled edition publishes Fridays at 21:30 Europe/Helsinki.
+        </section>
+
+        <div id="wbContent" class="wb-content">
+          <section
+            id="wbSummaryCard"
+            class="bt-verdict-card"
+            aria-label="Weekly AI Brief Executive Summary"
+          >
+            <div class="bt-verdict-card__header">
+              <div class="bt-verdict-card__title-group">
+                <span id="wbEyebrow" class="bt-verdict-card__eyebrow">Weekly AI Brief</span>
+                <span id="wbSentimentBadge" class="bt-verdict-badge bt-verdict-badge--neutral">
+                  Loading&hellip;
+                </span>
+              </div>
+            </div>
+            <h2 id="wbHeadline" class="wb-headline">-</h2>
+            <p id="wbSummaryText" class="bt-verdict-card__text">-</p>
+            <ul id="wbHighlights" class="wb-highlights"></ul>
+          </section>
+
+          <section aria-label="Weekly Market Pulse">
+            <div class="kpi-grid">
+              <div class="kpi-card">
+                <div class="kpi-label-row">
+                  <span class="kpi-label">Equal-Weight Market</span>
+                  <button
+                    type="button"
+                    class="info-btn"
+                    data-tooltip-key="wb_market"
+                    aria-label="Info about Equal-Weight Market"
+                  >
+                    i
+                  </button>
+                </div>
+                <span id="wb-kpi-market" class="kpi-value">-</span>
+                <span id="wb-kpi-market-sub" class="kpi-sub">-</span>
+              </div>
+
+              <div class="kpi-card">
+                <div class="kpi-label-row">
+                  <span class="kpi-label">Market Breadth</span>
+                  <button
+                    type="button"
+                    class="info-btn"
+                    data-tooltip-key="wb_breadth"
+                    aria-label="Info about Market Breadth"
+                  >
+                    i
+                  </button>
+                </div>
+                <span id="wb-kpi-breadth" class="kpi-value">-</span>
+                <span id="wb-kpi-breadth-sub" class="kpi-sub">-</span>
+              </div>
+
+              <div class="kpi-card">
+                <div class="kpi-label-row">
+                  <span class="kpi-label">Leading Sector</span>
+                  <button
+                    type="button"
+                    class="info-btn"
+                    data-tooltip-key="wb_sector"
+                    aria-label="Info about Leading Sector"
+                  >
+                    i
+                  </button>
+                </div>
+                <span id="wb-kpi-sector" class="kpi-value kpi-value--truncate">-</span>
+                <span id="wb-kpi-sector-sub" class="kpi-sub">-</span>
+              </div>
+
+              <div class="kpi-card">
+                <div class="kpi-label-row">
+                  <span class="kpi-label">#1 Ranked Stock</span>
+                  <button
+                    type="button"
+                    class="info-btn"
+                    data-tooltip-key="wb_leader"
+                    aria-label="Info about #1 Ranked Stock"
+                  >
+                    i
+                  </button>
+                </div>
+                <span id="wb-kpi-leader" class="kpi-value kpi-value--accent">
+                  <button
+                    id="wb-kpi-leader-btn"
+                    type="button"
+                    class="wb-kpi-ticker-btn"
+                    data-ticker=""
+                  >
+                    -
+                  </button>
+                </span>
+                <span id="wb-kpi-leader-sub" class="kpi-sub">-</span>
+              </div>
+            </div>
+          </section>
+
+          <div class="backtest-charts-grid wb-sector-grid">
+            <section class="panel" aria-label="Sector Weekly Performance">
+              <div class="panel-header">
+                <div class="panel-heading-group">
+                  <div class="panel-title-row">
+                    <h2 class="panel-title">Sector Weekly Performance</h2>
+                    <button
+                      type="button"
+                      class="info-btn"
+                      data-tooltip-key="wb_sector_chart"
+                      aria-label="Info about Sector Weekly Performance"
+                    >
+                      i
+                    </button>
+                  </div>
+                  <p class="panel-subtitle">
+                    Average equal-weight price change across the 7 tracked OMXH sectors
+                  </p>
+                </div>
+              </div>
+              <div class="panel-body">
+                <div class="chart-frame wb-chart-frame">
+                  <canvas id="wbSectorChart"></canvas>
+                  <div id="wbSectorEmpty" class="chart-empty hidden">
+                    No sector data available for this edition.
+                  </div>
+                </div>
+                <p class="chart-hint">
+                  Hover bars for stock count, average Composite Score, leader, and laggard.
+                </p>
+              </div>
+            </section>
+
+            <section class="panel table-panel" aria-label="Sector Breakdown">
+              <div class="table-toolbar">
+                <div class="panel-heading-group">
+                  <h2 class="panel-title">Sector Breakdown</h2>
+                  <p class="panel-subtitle">
+                    Weekly average return, Composite Score, and sector extremes (click tickers for tear-sheet)
+                  </p>
+                </div>
+              </div>
+              <div class="table-shell wb-table-shell">
+                <table id="wbSectorTable" class="data-table data-table--no-rank wb-sector-table">
+                  <thead>
+                    <tr>
+                      <th class="table-header-cell">Sector</th>
+                      <th class="table-header-cell table-header-cell--num">Stocks</th>
+                      <th class="table-header-cell table-header-cell--num">Avg 1W</th>
+                      <th class="table-header-cell table-header-cell--num">Avg Score</th>
+                      <th class="table-header-cell">Leader</th>
+                      <th class="table-header-cell">Laggard</th>
+                    </tr>
+                  </thead>
+                  <tbody id="wb-sectors-body"></tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+
+          <section class="panel table-panel" aria-label="Weekly Price Movers">
+            <div class="table-toolbar">
+              <div class="panel-heading-group">
+                <div class="panel-title-row">
+                  <h2 class="panel-title">Weekly Price Movers</h2>
+                  <button
+                    type="button"
+                    class="info-btn"
+                    data-tooltip-key="wb_movers"
+                    aria-label="Info about Weekly Price Movers"
+                  >
+                    i
+                  </button>
+                </div>
+                <p class="panel-subtitle">
+                  Biggest price gainers and decliners over the edition window (click any row for tear-sheet)
+                </p>
+              </div>
+              <div class="toolbar-actions">
+                <span id="wbPriceSummary" class="filter-meta">-</span>
+                <div
+                  id="wbPriceFilterControls"
+                  class="segmented-control"
+                  role="group"
+                  aria-label="Price movers filter"
+                >
+                  <button
+                    type="button"
+                    class="segmented-btn segmented-btn--active"
+                    data-wb-price-filter="gainers"
+                  >
+                    Top Gainers
+                  </button>
+                  <button type="button" class="segmented-btn" data-wb-price-filter="decliners">
+                    Biggest Decliners
+                  </button>
+                  <button type="button" class="segmented-btn" data-wb-price-filter="all">
+                    All Movers
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div class="table-shell wb-table-shell">
+              <table id="wbPriceTable" class="data-table data-table--no-rank">
+                <thead>
+                  <tr>
+                    <th class="table-header-cell">Ticker</th>
+                    <th class="table-header-cell">Sector</th>
+                    <th class="table-header-cell table-header-cell--num">Start &euro;</th>
+                    <th class="table-header-cell table-header-cell--num">End &euro;</th>
+                    <th class="table-header-cell table-header-cell--num">1W %</th>
+                    <th class="table-header-cell table-header-cell--num">Composite</th>
+                    <th class="table-header-cell table-header-cell--num">Rank</th>
+                    <th class="table-header-cell">Context</th>
+                  </tr>
+                </thead>
+                <tbody id="wb-price-body"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="panel table-panel" aria-label="Composite Score and Rank Movers">
+            <div class="table-toolbar">
+              <div class="panel-heading-group">
+                <div class="panel-title-row">
+                  <h2 class="panel-title">Composite Score &amp; Rank Movers</h2>
+                  <button
+                    type="button"
+                    class="info-btn"
+                    data-tooltip-key="wb_scores"
+                    aria-label="Info about Composite Score and Rank Movers"
+                  >
+                    i
+                  </button>
+                </div>
+                <p class="panel-subtitle">
+                  Largest quantitative score and rank shifts driven by price moves, fundamentals, or analyst refreshes
+                </p>
+              </div>
+              <div class="toolbar-actions">
+                <span id="wbScoreSummary" class="filter-meta">-</span>
+                <div
+                  id="wbScoreFilterControls"
+                  class="segmented-control"
+                  role="group"
+                  aria-label="Score movers filter"
+                >
+                  <button
+                    type="button"
+                    class="segmented-btn segmented-btn--active"
+                    data-wb-score-filter="risers"
+                  >
+                    Biggest Risers
+                  </button>
+                  <button type="button" class="segmented-btn" data-wb-score-filter="fallers">
+                    Biggest Fallers
+                  </button>
+                  <button type="button" class="segmented-btn" data-wb-score-filter="all">
+                    All Movers
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div class="table-shell wb-table-shell">
+              <table id="wbScoreTable" class="data-table data-table--no-rank">
+                <thead>
+                  <tr>
+                    <th class="table-header-cell">Ticker</th>
+                    <th class="table-header-cell">Sector</th>
+                    <th class="table-header-cell table-header-cell--num">Score Shift</th>
+                    <th class="table-header-cell table-header-cell--num">Score &Delta;</th>
+                    <th class="table-header-cell table-header-cell--num">Rank Shift</th>
+                    <th class="table-header-cell table-header-cell--num">Rank &Delta;</th>
+                    <th class="table-header-cell table-header-cell--num">1W %</th>
+                    <th class="table-header-cell">Context</th>
+                  </tr>
+                </thead>
+                <tbody id="wb-score-body"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="wbWatchPanel" class="panel" aria-label="Finnish Market and IPO Watch">
+            <div class="panel-header">
+              <div class="panel-heading-group">
+                <div class="panel-title-row">
+                  <h2 class="panel-title">Finnish Market &amp; IPO Watch</h2>
+                  <button
+                    type="button"
+                    class="info-btn"
+                    data-tooltip-key="wb_watch"
+                    aria-label="Info about Finnish Market and IPO Watch"
+                  >
+                    i
+                  </button>
+                </div>
+                <p class="panel-subtitle">
+                  Recent Nasdaq Helsinki &amp; First North Finland listings and market updates
+                </p>
+              </div>
+            </div>
+            <div class="panel-body">
+              <div id="wbWatchGrid" class="wb-watch-grid"></div>
+            </div>
+          </section>
+
+          <div class="backtest-note">
+            <strong>Weekly AI Brief Notes:</strong> Editions are generated and published
+            automatically every Friday at <strong>21:30 Europe/Helsinki</strong> from
+            verified daily OMXH snapshots, quantitative scoring diffs, and public Nasdaq
+            Helsinki listing disclosures. AI-assisted commentary is provided for
+            informational purposes only and does <strong>not</strong> constitute
+            investment advice.
+          </div>
+        </div>
+      </div>
+
       <footer class="app-footer">
         <span class="footer-note">
           Scores combine percentile valuation, profitability margins, PERT
@@ -1527,6 +1886,7 @@
 
     <script src="./backtest.js" defer></script>
     <script src="./portfolio.js" defer></script>
+    <script src="./weekly_brief.js" defer></script>
     <script src="./app.js" defer></script>
   </body>
 </html>

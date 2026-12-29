@@ -201,6 +201,102 @@ def validate_all(
     return errors, warnings
 
 
+def validate_weekly_reports(
+    weekly_path: Path,
+) -> tuple[list[str], list[str]]:
+    """Validate web_weekly_reports.json schema strictly when present."""
+    errors: list[str] = []
+    warnings: list[str] = []
+
+    try:
+        payload = json.loads(
+            weekly_path.read_text(encoding="utf-8"),
+            parse_constant=_reject_nan_inf,
+        )
+    except Exception as exc:
+        errors.append(f"Failed to parse {weekly_path.name}: {exc}")
+        return errors, warnings
+
+    if (
+        not isinstance(payload, dict)
+        or not isinstance(payload.get("version"), int)
+        or isinstance(payload.get("version"), bool)
+        or not isinstance(payload.get("reports"), list)
+    ):
+        errors.append(
+            f"{weekly_path.name} must be an object with integer version and reports list."
+        )
+        return errors, warnings
+
+    required_keys = (
+        "id",
+        "title",
+        "published_at",
+        "period_start",
+        "period_end",
+        "executive_summary",
+        "market_pulse",
+        "price_gainers",
+        "price_decliners",
+        "score_risers",
+        "score_fallers",
+        "sectors",
+    )
+    list_keys = (
+        "price_gainers",
+        "price_decliners",
+        "score_risers",
+        "score_fallers",
+        "sectors",
+    )
+    optional_list_keys = ("highlights", "market_watch")
+
+    seen_ids: set[str] = set()
+    for idx, report in enumerate(payload["reports"]):
+        if not isinstance(report, dict):
+            errors.append(
+                f"{weekly_path.name}: report at index {idx} must be an object."
+            )
+            continue
+
+        missing = [key for key in required_keys if key not in report]
+        if missing:
+            errors.append(
+                f"{weekly_path.name}: report at index {idx} missing required keys: {', '.join(missing)}."
+            )
+
+        report_id = report.get("id")
+        if not isinstance(report_id, str) or not report_id.strip():
+            errors.append(
+                f"{weekly_path.name}: report at index {idx} has missing or invalid id."
+            )
+        elif report_id in seen_ids:
+            errors.append(
+                f"{weekly_path.name}: duplicate report id '{report_id}'."
+            )
+        else:
+            seen_ids.add(report_id)
+
+        if "market_pulse" in report and not isinstance(report["market_pulse"], dict):
+            errors.append(
+                f"{weekly_path.name}: report '{report_id}' market_pulse must be an object."
+            )
+
+        for key in list_keys:
+            if key in report and not isinstance(report[key], list):
+                errors.append(
+                    f"{weekly_path.name}: report '{report_id}' field '{key}' must be a list."
+                )
+
+        for key in optional_list_keys:
+            if key in report and not isinstance(report[key], list):
+                errors.append(
+                    f"{weekly_path.name}: report '{report_id}' optional field '{key}' must be a list."
+                )
+
+    return errors, warnings
+
+
 def validate_history(project_root: Path = PROJECT_ROOT) -> tuple[list[str], list[str]]:
     """Validate master history JSONL and exported static dashboard JSON datasets."""
     errors: list[str] = []
@@ -211,6 +307,7 @@ def validate_history(project_root: Path = PROJECT_ROOT) -> tuple[list[str], list
     timeseries_path = (
         project_root / "web_dashboard" / "data" / "web_historical_timeseries.json"
     )
+    weekly_path = project_root / "web_dashboard" / "data" / "web_weekly_reports.json"
 
     if not master_path.exists():
         errors.append(f"Missing {master_path}.")
@@ -354,6 +451,11 @@ def validate_history(project_root: Path = PROJECT_ROOT) -> tuple[list[str], list
                         errors.append(
                             f"{timeseries_path.name}: non-increasing idx values for {ticker}."
                         )
+
+    if weekly_path.exists():
+        weekly_errors, weekly_warnings = validate_weekly_reports(weekly_path)
+        errors.extend(weekly_errors)
+        warnings.extend(weekly_warnings)
 
     return errors, warnings
 

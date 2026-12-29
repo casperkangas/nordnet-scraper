@@ -41,6 +41,11 @@ let latestSnapshotDate = null;
 let pfFeedbackTimer = null;
 let lastModalTrigger = null;
 let activeTooltipTrigger = null;
+let weeklyReportsState = { version: 1, updatedAt: null, reports: [] };
+let activeWeeklyReportId = null;
+let wbPriceFilter = "gainers";
+let wbScoreFilter = "risers";
+let wbSectorChartInstance = null;
 
 const THEME_STORAGE_KEY = "nordnet-theme";
 const COLUMNS_STORAGE_KEY = "nordnet-columns-v2";
@@ -345,6 +350,46 @@ const METRIC_META = {
   pf_curve: {
     label: "Portfolio Equity Curve",
     desc: "Daily mark-to-market equity from your first trade date through the latest snapshot compared against equal-weight OMXH.",
+    uiOnly: true,
+  },
+  wb_market: {
+    label: "Equal-Weight Market",
+    desc: "Average price change across all tracked stocks with valid prices at both ends of the edition window, plus median return.",
+    uiOnly: true,
+  },
+  wb_breadth: {
+    label: "Market Breadth",
+    desc: "Count of tracked stocks that advanced, declined, or finished flat over the edition window.",
+    uiOnly: true,
+  },
+  wb_sector: {
+    label: "Leading Sector",
+    desc: "Tracked sector with the highest equal-weight average price change during the edition window.",
+    uiOnly: true,
+  },
+  wb_leader: {
+    label: "#1 Ranked Stock",
+    desc: "Highest-scoring stock by Composite Score at the end of the edition window. Click to open its tear-sheet.",
+    uiOnly: true,
+  },
+  wb_sector_chart: {
+    label: "Sector Weekly Performance",
+    desc: "Horizontal bar chart comparing average equal-weight price returns across the 7 tracked Nasdaq Helsinki sectors.",
+    uiOnly: true,
+  },
+  wb_movers: {
+    label: "Weekly Price Movers",
+    desc: "Top 5 price gainers and bottom 5 decliners over the edition window, paired with current Composite Score, Rank, and context.",
+    uiOnly: true,
+  },
+  wb_scores: {
+    label: "Composite Score & Rank Movers",
+    desc: "Largest quantitative Composite Score increases and decreases between the start and end of the edition window, highlighting rank shifts and key drivers.",
+    uiOnly: true,
+  },
+  wb_watch: {
+    label: "Finnish Market & IPO Watch",
+    desc: "Curated updates on recent Nasdaq Helsinki and First North Finland IPOs, notable listings, and exchange transfers.",
     uiOnly: true,
   },
 
@@ -759,6 +804,9 @@ if (themeToggle) {
     }
     if (activeView === "portfolio" && masterData.length) {
       renderPortfolioView();
+    }
+    if (activeView === "weekly") {
+      renderWeeklyView();
     }
   });
 }
@@ -2851,9 +2899,10 @@ async function initDashboard() {
   buildMethodologyGlossary();
 
   try {
-    const [snapRes, histRes] = await Promise.all([
+    const [snapRes, histRes, weeklyRes] = await Promise.all([
       fetch("data/web_today_snapshot.json"),
       fetch("data/web_historical_timeseries.json").catch(() => null),
+      fetch("data/web_weekly_reports.json").catch(() => null),
     ]);
 
     if (!snapRes || !snapRes.ok) {
@@ -2868,6 +2917,21 @@ async function initDashboard() {
     } else {
       console.warn("Historical timeseries unavailable; trend chart will be empty.");
     }
+
+    if (weeklyRes && weeklyRes.ok) {
+      try {
+        const weeklyPayload = await weeklyRes.json();
+        weeklyReportsState = window.NordnetWeeklyBrief
+          ? window.NordnetWeeklyBrief.normalizeWeeklyPayload(weeklyPayload)
+          : { version: 1, updatedAt: null, reports: [] };
+      } catch (weeklyErr) {
+        console.warn("Weekly AI Brief JSON could not be parsed:", weeklyErr);
+        weeklyReportsState = { version: 1, updatedAt: null, reports: [] };
+      }
+    } else {
+      weeklyReportsState = { version: 1, updatedAt: null, reports: [] };
+    }
+    activeWeeklyReportId = weeklyReportsState.reports[0]?.id ?? null;
 
     const rawStocks = Array.isArray(snapPayload)
       ? snapPayload
@@ -2976,12 +3040,16 @@ async function initDashboard() {
     buildColumnToggles();
     populateIndustryDropdown(masterData);
     populatePortfolioSelectors();
+    updateWeeklyNavBadge();
+    populateWeeklyEditionSelector();
     applyFilters();
 
     if (window.location.hash === "#backtest") {
       setActiveView("backtest", false);
     } else if (window.location.hash === "#portfolio") {
       setActiveView("portfolio", false);
+    } else if (window.location.hash === "#weekly") {
+      setActiveView("weekly", false);
     }
   } catch (error) {
     console.error("Error loading data:", error);
@@ -4917,21 +4985,545 @@ function renderBacktestView() {
   renderBacktestVerdict(analysis, strategy, matrix);
 }
 
+function isTrackedTicker(ticker) {
+  if (!ticker || !masterData.length) return false;
+  return masterData.some((s) => s.Ticker === ticker);
+}
+
+function updateWeeklyNavBadge() {
+  const badge = document.getElementById("nav-weekly-badge");
+  if (!badge) return;
+  const wbLib = window.NordnetWeeklyBrief;
+  const latest = weeklyReportsState.reports[0] || null;
+  if (!latest || !wbLib) {
+    badge.textContent = "";
+    badge.classList.add("hidden");
+    return;
+  }
+  const label = wbLib.formatShortBadge(latest);
+  badge.textContent = label;
+  badge.classList.toggle("hidden", !label);
+}
+
+function populateWeeklyEditionSelector() {
+  const select = document.getElementById("wbEditionSelect");
+  const prevBtn = document.getElementById("wbPrevBtn");
+  const nextBtn = document.getElementById("wbNextBtn");
+  const wbLib = window.NordnetWeeklyBrief;
+  const reports = weeklyReportsState.reports || [];
+
+  if (select) {
+    if (!reports.length || !wbLib) {
+      select.innerHTML = '<option value="">No editions published</option>';
+      select.disabled = true;
+    } else {
+      select.disabled = false;
+      select.innerHTML = reports
+        .map(
+          (r) =>
+            `<option value="${escapeHtml(r.id)}">${escapeHtml(wbLib.formatEditionOptionLabel(r))}</option>`,
+        )
+        .join("");
+      if (!activeWeeklyReportId || !reports.some((r) => r.id === activeWeeklyReportId)) {
+        activeWeeklyReportId = reports[0].id;
+      }
+      select.value = activeWeeklyReportId;
+    }
+  }
+
+  const idx = reports.findIndex((r) => r.id === activeWeeklyReportId);
+  if (prevBtn) prevBtn.disabled = idx < 0 || idx >= reports.length - 1;
+  if (nextBtn) nextBtn.disabled = idx <= 0;
+}
+
+function formatWeeklySectorCell(industry) {
+  const safe = escapeHtml(industry || "-");
+  if (!industry || industry === "-") return "-";
+  const color = INDUSTRY_COLORS[industry] || "#64748b";
+  return `<span class="industry-cell"><span class="industry-dot" style="background:${color}"></span>${safe}</span>`;
+}
+
+function formatWeeklyTickerControl(ticker) {
+  if (!ticker || ticker === "-") return "-";
+  const safeTicker = escapeHtml(ticker);
+  if (isTrackedTicker(ticker)) {
+    return `<button type="button" class="ticker-link" data-ticker="${safeTicker}">${safeTicker}</button>`;
+  }
+  return `<span class="wb-watch-card__ticker">${safeTicker}</span>`;
+}
+
+function renderWeeklySectorChart(sectors) {
+  const canvas = document.getElementById("wbSectorChart");
+  const emptyEl = document.getElementById("wbSectorEmpty");
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+
+  if (wbSectorChartInstance) {
+    wbSectorChartInstance.destroy();
+    wbSectorChartInstance = null;
+  }
+
+  const valid = (sectors || []).filter((s) => isFiniteNum(s.avg_price_change_pct));
+  if (!valid.length || typeof Chart === "undefined") {
+    canvas.classList.add("hidden");
+    if (emptyEl) emptyEl.classList.remove("hidden");
+    return;
+  }
+
+  canvas.classList.remove("hidden");
+  if (emptyEl) emptyEl.classList.add("hidden");
+
+  const sorted = [...valid].sort(
+    (a, b) => b.avg_price_change_pct - a.avg_price_change_pct,
+  );
+  const textColor = getThemeColor("--chart-tick") || "#475569";
+  const gridColor = getThemeColor("--chart-grid") || "rgba(148, 163, 184, 0.18)";
+  const posColor = getThemeColor("--success") || "#15803d";
+  const negColor = getThemeColor("--danger") || "#dc2626";
+
+  wbSectorChartInstance = new Chart(ctx, {
+    type: "bar",
+    data: {
+      labels: sorted.map((s) => s.industry),
+      datasets: [
+        {
+          label: "Avg 1W %",
+          data: sorted.map((s) => s.avg_price_change_pct),
+          backgroundColor: sorted.map((s) =>
+            s.avg_price_change_pct >= 0 ? posColor : negColor,
+          ),
+          borderRadius: 4,
+          maxBarThickness: 28,
+        },
+      ],
+    },
+    options: {
+      indexAxis: "y",
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          ...getTooltipConfig(),
+          callbacks: {
+            title: (items) => {
+              const s = sorted[items[0]?.dataIndex];
+              if (!s) return "";
+              return `${s.industry}${isFiniteNum(s.count) ? ` (${s.count} stocks)` : ""}`;
+            },
+            label: (context) => {
+              const s = sorted[context.dataIndex];
+              if (!s) return "";
+              const lines = [
+                `Avg 1W Change: ${formatPercent(s.avg_price_change_pct, 2, true)}`,
+              ];
+              if (isFiniteNum(s.avg_composite)) {
+                lines.push(`Avg Composite: ${s.avg_composite.toFixed(1)}`);
+              }
+              if (s.top_ticker && isFiniteNum(s.top_change_pct)) {
+                lines.push(
+                  `Leader: ${s.top_ticker} (${formatPercent(s.top_change_pct, 1, true)})`,
+                );
+              }
+              if (s.lagging_ticker && isFiniteNum(s.lagging_change_pct)) {
+                lines.push(
+                  `Laggard: ${s.lagging_ticker} (${formatPercent(s.lagging_change_pct, 1, true)})`,
+                );
+              }
+              return lines;
+            },
+          },
+        },
+      },
+      scales: {
+        x: {
+          ticks: {
+            color: textColor,
+            callback: (val) => `${val > 0 ? "+" : ""}${Number(val).toFixed(1)}%`,
+          },
+          grid: { color: gridColor },
+        },
+        y: {
+          ticks: { color: textColor },
+          grid: { display: false },
+        },
+      },
+    },
+  });
+}
+
+function renderWeeklySectorTable(sectors) {
+  const tbody = document.getElementById("wb-sectors-body");
+  if (!tbody) return;
+  if (!sectors || !sectors.length) {
+    tbody.innerHTML =
+      '<tr><td colspan="6" class="table-empty">No sector breakdown recorded for this edition.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = sectors
+    .map((s) => {
+      const avgCls = isFiniteNum(s.avg_price_change_pct)
+        ? s.avg_price_change_pct > 0
+          ? " upside--pos"
+          : s.avg_price_change_pct < 0
+            ? " upside--neg"
+            : ""
+        : "";
+      const topHtml = s.top_ticker
+        ? `${formatWeeklyTickerControl(s.top_ticker)}${isFiniteNum(s.top_change_pct) ? ` <span class="upside--pos">(${escapeHtml(formatPercent(s.top_change_pct, 1, true))})</span>` : ""}`
+        : "-";
+      const lagHtml = s.lagging_ticker
+        ? `${formatWeeklyTickerControl(s.lagging_ticker)}${isFiniteNum(s.lagging_change_pct) ? ` <span class="upside--neg">(${escapeHtml(formatPercent(s.lagging_change_pct, 1, true))})</span>` : ""}`
+        : "-";
+      return `
+        <tr class="table-row">
+          <td class="table-cell">${formatWeeklySectorCell(s.industry)}</td>
+          <td class="table-cell table-cell--num">${isFiniteNum(s.count) ? s.count : "-"}</td>
+          <td class="table-cell table-cell--num table-cell--strong${avgCls}">${isFiniteNum(s.avg_price_change_pct) ? escapeHtml(formatPercent(s.avg_price_change_pct, 2, true)) : "-"}</td>
+          <td class="table-cell table-cell--num">${isFiniteNum(s.avg_composite) ? s.avg_composite.toFixed(1) : "-"}</td>
+          <td class="table-cell">${topHtml}</td>
+          <td class="table-cell">${lagHtml}</td>
+        </tr>`;
+    })
+    .join("");
+}
+
+function renderWeeklyPriceMoversTable(report) {
+  const tbody = document.getElementById("wb-price-body");
+  const summaryEl = document.getElementById("wbPriceSummary");
+  const wbLib = window.NordnetWeeklyBrief;
+
+  document
+    .querySelectorAll("#wbPriceFilterControls button[data-wb-price-filter]")
+    .forEach((btn) => {
+      btn.classList.toggle(
+        "segmented-btn--active",
+        btn.dataset.wbPriceFilter === wbPriceFilter,
+      );
+    });
+
+  if (!tbody || !wbLib || !report) return;
+  const rows = wbLib.selectPriceMovers(report, wbPriceFilter);
+  if (summaryEl) {
+    summaryEl.textContent = `${rows.length} stock${rows.length === 1 ? "" : "s"}`;
+  }
+  if (!rows.length) {
+    tbody.innerHTML =
+      '<tr><td colspan="8" class="table-empty">No price movers available for this filter.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = rows
+    .map((m) => {
+      const tracked = isTrackedTicker(m.ticker);
+      const safeTicker = escapeHtml(m.ticker);
+      const pctCls = isFiniteNum(m.change_pct)
+        ? m.change_pct > 0
+          ? " upside--pos"
+          : m.change_pct < 0
+            ? " upside--neg"
+            : ""
+        : "";
+      return `
+        <tr class="table-row"${tracked ? ` data-ticker="${safeTicker}"` : ""}>
+          <td class="table-cell">${formatWeeklyTickerControl(m.ticker)}</td>
+          <td class="table-cell">${formatWeeklySectorCell(m.industry)}</td>
+          <td class="table-cell table-cell--num">${isFiniteNum(m.start_price) ? escapeHtml(formatPrice(m.start_price)) : "-"}</td>
+          <td class="table-cell table-cell--num">${isFiniteNum(m.end_price) ? escapeHtml(formatPrice(m.end_price)) : "-"}</td>
+          <td class="table-cell table-cell--num table-cell--strong${pctCls}">${isFiniteNum(m.change_pct) ? escapeHtml(formatPercent(m.change_pct, 2, true)) : "-"}</td>
+          <td class="table-cell table-cell--num">${isFiniteNum(m.composite_score) ? m.composite_score.toFixed(1) : "-"}</td>
+          <td class="table-cell table-cell--num">${isFiniteNum(m.rank) ? `#${Math.round(m.rank)}` : "-"}</td>
+          <td class="table-cell wb-note-cell">${escapeHtml(m.note || "-")}</td>
+        </tr>`;
+    })
+    .join("");
+}
+
+function renderWeeklyScoreMoversTable(report) {
+  const tbody = document.getElementById("wb-score-body");
+  const summaryEl = document.getElementById("wbScoreSummary");
+  const wbLib = window.NordnetWeeklyBrief;
+
+  document
+    .querySelectorAll("#wbScoreFilterControls button[data-wb-score-filter]")
+    .forEach((btn) => {
+      btn.classList.toggle(
+        "segmented-btn--active",
+        btn.dataset.wbScoreFilter === wbScoreFilter,
+      );
+    });
+
+  if (!tbody || !wbLib || !report) return;
+  const rows = wbLib.selectScoreMovers(report, wbScoreFilter);
+  if (summaryEl) {
+    summaryEl.textContent = `${rows.length} stock${rows.length === 1 ? "" : "s"}`;
+  }
+  if (!rows.length) {
+    tbody.innerHTML =
+      '<tr><td colspan="8" class="table-empty">No score movers available for this filter.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = rows
+    .map((m) => {
+      const tracked = isTrackedTicker(m.ticker);
+      const safeTicker = escapeHtml(m.ticker);
+      const scoreShift =
+        isFiniteNum(m.start_score) && isFiniteNum(m.end_score)
+          ? `${m.start_score.toFixed(1)} → ${m.end_score.toFixed(1)}`
+          : "-";
+      const scoreDeltaText = isFiniteNum(m.score_delta)
+        ? `${m.score_delta > 0 ? "+" : ""}${m.score_delta.toFixed(1)}`
+        : "-";
+      const scoreDeltaCls = isFiniteNum(m.score_delta)
+        ? m.score_delta > 0
+          ? " upside--pos"
+          : m.score_delta < 0
+            ? " upside--neg"
+            : ""
+        : "";
+      const rankShift =
+        isFiniteNum(m.start_rank) && isFiniteNum(m.end_rank)
+          ? `#${Math.round(m.start_rank)} → #${Math.round(m.end_rank)}`
+          : "-";
+      let rankDeltaText = "-";
+      let rankDeltaCls = "";
+      if (isFiniteNum(m.rank_delta)) {
+        const rd = Math.round(m.rank_delta);
+        if (rd > 0) {
+          rankDeltaText = `▲ +${rd}`;
+          rankDeltaCls = " upside--pos";
+        } else if (rd < 0) {
+          rankDeltaText = `▼ ${rd}`;
+          rankDeltaCls = " upside--neg";
+        } else {
+          rankDeltaText = "0";
+        }
+      }
+      const pctCls = isFiniteNum(m.price_change_pct)
+        ? m.price_change_pct > 0
+          ? " upside--pos"
+          : m.price_change_pct < 0
+            ? " upside--neg"
+            : ""
+        : "";
+
+      return `
+        <tr class="table-row"${tracked ? ` data-ticker="${safeTicker}"` : ""}>
+          <td class="table-cell">${formatWeeklyTickerControl(m.ticker)}</td>
+          <td class="table-cell">${formatWeeklySectorCell(m.industry)}</td>
+          <td class="table-cell table-cell--num">${escapeHtml(scoreShift)}</td>
+          <td class="table-cell table-cell--num table-cell--strong${scoreDeltaCls}">${escapeHtml(scoreDeltaText)}</td>
+          <td class="table-cell table-cell--num">${escapeHtml(rankShift)}</td>
+          <td class="table-cell table-cell--num table-cell--strong${rankDeltaCls}">${escapeHtml(rankDeltaText)}</td>
+          <td class="table-cell table-cell--num${pctCls}">${isFiniteNum(m.price_change_pct) ? escapeHtml(formatPercent(m.price_change_pct, 2, true)) : "-"}</td>
+          <td class="table-cell wb-note-cell">${escapeHtml(m.note || "-")}</td>
+        </tr>`;
+    })
+    .join("");
+}
+
+function renderWeeklyWatchGrid(report) {
+  const panelEl = document.getElementById("wbWatchPanel");
+  const gridEl = document.getElementById("wbWatchGrid");
+  if (!gridEl) return;
+  const items = report?.market_watch || [];
+  if (panelEl) panelEl.classList.toggle("hidden", items.length === 0);
+  if (!items.length) {
+    gridEl.innerHTML = "";
+    return;
+  }
+
+  gridEl.innerHTML = items
+    .map((item) => {
+      const catLower = String(item.category || "").toLowerCase();
+      const tagMod = catLower.includes("ipo")
+        ? "wb-tag--ipo"
+        : catLower.includes("listing") || catLower.includes("transfer")
+          ? "wb-tag--listing"
+          : "wb-tag--watch";
+      const tracked = isTrackedTicker(item.ticker);
+      const trackedPill = tracked
+        ? '<span class="bt-active-pill">Tracked</span>'
+        : "";
+      const metaParts = [item.sector, item.market].filter(
+        (v) => v && v !== "-",
+      );
+      return `
+        <article class="wb-watch-card">
+          <div class="wb-watch-card__top">
+            <div class="wb-watch-card__id">
+              ${formatWeeklyTickerControl(item.ticker)}
+              ${trackedPill}
+            </div>
+            <span class="wb-tag ${tagMod}">${escapeHtml(item.category)}</span>
+          </div>
+          <div class="wb-watch-card__company">${escapeHtml(item.company)}</div>
+          ${metaParts.length ? `<div class="wb-watch-card__meta">${escapeHtml(metaParts.join(" · "))}</div>` : ""}
+          <p class="wb-watch-card__note">${escapeHtml(item.note)}</p>
+        </article>`;
+    })
+    .join("");
+}
+
+function renderWeeklyView() {
+  const wbLib = window.NordnetWeeklyBrief;
+  const emptyEl = document.getElementById("wbEmptyState");
+  const contentEl = document.getElementById("wbContent");
+  const metaEl = document.getElementById("wbMetaText");
+
+  populateWeeklyEditionSelector();
+
+  const report = wbLib
+    ? wbLib.getReportById(weeklyReportsState, activeWeeklyReportId)
+    : null;
+
+  if (!report) {
+    if (emptyEl) emptyEl.classList.remove("hidden");
+    if (contentEl) contentEl.classList.add("hidden");
+    if (metaEl) metaEl.textContent = "0 editions";
+    return;
+  }
+
+  activeWeeklyReportId = report.id;
+  if (emptyEl) emptyEl.classList.add("hidden");
+  if (contentEl) contentEl.classList.remove("hidden");
+
+  const rangeText = wbLib.formatShortDateRange(
+    report.period_start,
+    report.period_end,
+  );
+  if (metaEl) {
+    const sessText = isFiniteNum(report.trading_sessions)
+      ? `${report.trading_sessions} session${report.trading_sessions === 1 ? "" : "s"}`
+      : "";
+    metaEl.textContent = [rangeText, sessText, `Published ${report.published_at || report.period_end}`]
+      .filter(Boolean)
+      .join(" · ");
+  }
+
+  // Executive summary card reusing bt-verdict-card styles
+  const summaryCard = document.getElementById("wbSummaryCard");
+  const eyebrowEl = document.getElementById("wbEyebrow");
+  const badgeEl = document.getElementById("wbSentimentBadge");
+  const headlineEl = document.getElementById("wbHeadline");
+  const summaryTextEl = document.getElementById("wbSummaryText");
+  const highlightsEl = document.getElementById("wbHighlights");
+
+  const tier = wbLib.mapSentimentTier(report.sentiment);
+  if (summaryCard) {
+    summaryCard.className = "bt-verdict-card";
+    if (tier !== "neutral") summaryCard.classList.add(`bt-verdict-card--${tier}`);
+  }
+  if (eyebrowEl) {
+    eyebrowEl.textContent = `Weekly AI Brief · ${report.id}`;
+  }
+  if (badgeEl) {
+    badgeEl.className = `bt-verdict-badge bt-verdict-badge--${tier}`;
+    badgeEl.textContent = report.sentiment_label || "Market Pulse";
+  }
+  if (headlineEl) headlineEl.textContent = report.title;
+  if (summaryTextEl) summaryTextEl.textContent = report.executive_summary || "-";
+  if (highlightsEl) {
+    highlightsEl.innerHTML = (report.highlights || [])
+      .map((item) => `<li>${escapeHtml(item)}</li>`)
+      .join("");
+    highlightsEl.classList.toggle("hidden", !(report.highlights || []).length);
+  }
+
+  // 4 KPI Cards
+  const p = report.market_pulse || {};
+  const mktEl = document.getElementById("wb-kpi-market");
+  const mktSub = document.getElementById("wb-kpi-market-sub");
+  if (mktEl && mktSub) {
+    if (isFiniteNum(p.mean_return_pct)) {
+      mktEl.textContent = formatPercent(p.mean_return_pct, 2, true);
+      setSignedKpiClass(mktEl, p.mean_return_pct);
+      const medPart = isFiniteNum(p.median_return_pct)
+        ? `Median ${formatPercent(p.median_return_pct, 2, true)}`
+        : "";
+      const cntPart = isFiniteNum(p.compared_count)
+        ? `${p.compared_count} stocks`
+        : "";
+      mktSub.textContent = [medPart, cntPart].filter(Boolean).join(" · ") || "-";
+    } else {
+      mktEl.textContent = "-";
+      mktSub.textContent = "-";
+    }
+  }
+
+  const breadthEl = document.getElementById("wb-kpi-breadth");
+  const breadthSub = document.getElementById("wb-kpi-breadth-sub");
+  if (breadthEl && breadthSub) {
+    const adv = p.advancers ?? 0;
+    const dec = p.decliners ?? 0;
+    const flat = p.flat ?? 0;
+    const total = adv + dec + flat;
+    if (total > 0) {
+      const advPct = Math.round((adv / total) * 100);
+      breadthEl.textContent = `${advPct}% Up`;
+      breadthEl.classList.remove("kpi-value--success", "kpi-value--danger", "kpi-value--accent");
+      breadthEl.classList.add(adv >= dec ? "kpi-value--success" : "kpi-value--danger");
+      breadthSub.textContent = `${adv} adv · ${dec} dec · ${flat} flat`;
+    } else {
+      breadthEl.textContent = "-";
+      breadthSub.textContent = "-";
+    }
+  }
+
+  const secEl = document.getElementById("wb-kpi-sector");
+  const secSub = document.getElementById("wb-kpi-sector-sub");
+  if (secEl && secSub) {
+    secEl.textContent = p.top_sector || "-";
+    const topPart = isFiniteNum(p.top_sector_return_pct)
+      ? formatPercent(p.top_sector_return_pct, 2, true)
+      : "";
+    const lagPart =
+      p.lagging_sector && isFiniteNum(p.lagging_sector_return_pct)
+        ? `Lag: ${p.lagging_sector} ${formatPercent(p.lagging_sector_return_pct, 2, true)}`
+        : "";
+    secSub.textContent = [topPart, lagPart].filter(Boolean).join(" · ") || "-";
+  }
+
+  const leaderBtn = document.getElementById("wb-kpi-leader-btn");
+  const leaderSub = document.getElementById("wb-kpi-leader-sub");
+  if (leaderBtn && leaderSub) {
+    const leaderTicker = p.top_ranked_ticker || "";
+    leaderBtn.textContent = leaderTicker || "-";
+    leaderBtn.dataset.ticker = isTrackedTicker(leaderTicker) ? leaderTicker : "";
+    leaderBtn.disabled = !isTrackedTicker(leaderTicker);
+    leaderSub.textContent = isFiniteNum(p.top_ranked_score)
+      ? `Composite ${p.top_ranked_score.toFixed(1)}`
+      : "-";
+  }
+
+  renderWeeklySectorChart(report.sectors);
+  renderWeeklySectorTable(report.sectors);
+  renderWeeklyPriceMoversTable(report);
+  renderWeeklyScoreMoversTable(report);
+  renderWeeklyWatchGrid(report);
+}
+
 function setActiveView(viewName, updateHash = true) {
   const normalized =
     viewName === "backtest"
       ? "backtest"
       : viewName === "portfolio"
         ? "portfolio"
-        : "screener";
+        : viewName === "weekly"
+          ? "weekly"
+          : "screener";
   activeView = normalized;
 
   const screenerEl = document.getElementById("screenerView");
   const backtestEl = document.getElementById("backtestView");
   const portfolioEl = document.getElementById("portfolioView");
+  const weeklyEl = document.getElementById("weeklyView");
   if (screenerEl) screenerEl.classList.toggle("hidden", normalized !== "screener");
   if (backtestEl) backtestEl.classList.toggle("hidden", normalized !== "backtest");
   if (portfolioEl) portfolioEl.classList.toggle("hidden", normalized !== "portfolio");
+  if (weeklyEl) weeklyEl.classList.toggle("hidden", normalized !== "weekly");
 
   document.querySelectorAll("#viewNav button[data-view]").forEach((btn) => {
     const active = btn.dataset.view === normalized;
@@ -4954,6 +5546,8 @@ function setActiveView(viewName, updateHash = true) {
     if (masterData.length) {
       renderPortfolioView();
     }
+  } else if (normalized === "weekly") {
+    renderWeeklyView();
   } else {
     chartInstance?.resize();
     riskRewardChartInstance?.resize();
@@ -4971,6 +5565,8 @@ window.addEventListener("hashchange", () => {
     setActiveView("backtest", false);
   } else if (window.location.hash === "#portfolio") {
     setActiveView("portfolio", false);
+  } else if (window.location.hash === "#weekly") {
+    setActiveView("weekly", false);
   } else if (window.location.hash === "#screener" || !window.location.hash) {
     setActiveView("screener", false);
   }
@@ -5914,6 +6510,79 @@ document.getElementById("pf-trades-body")?.addEventListener("click", (e) => {
   }
   const row = e.target.closest("tr[data-ticker]");
   if (row && row.dataset.ticker) {
+    openTrendModal(
+      row.dataset.ticker,
+      row.querySelector("button[data-ticker]") || row,
+    );
+  }
+});
+
+document.getElementById("wbEditionSelect")?.addEventListener("change", (e) => {
+  activeWeeklyReportId = e.target.value || null;
+  renderWeeklyView();
+});
+
+document.getElementById("wbPrevBtn")?.addEventListener("click", () => {
+  const reports = weeklyReportsState.reports || [];
+  const idx = reports.findIndex((r) => r.id === activeWeeklyReportId);
+  if (idx >= 0 && idx < reports.length - 1) {
+    activeWeeklyReportId = reports[idx + 1].id;
+    renderWeeklyView();
+  }
+});
+
+document.getElementById("wbNextBtn")?.addEventListener("click", () => {
+  const reports = weeklyReportsState.reports || [];
+  const idx = reports.findIndex((r) => r.id === activeWeeklyReportId);
+  if (idx > 0) {
+    activeWeeklyReportId = reports[idx - 1].id;
+    renderWeeklyView();
+  }
+});
+
+document
+  .getElementById("wbPriceFilterControls")
+  ?.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-wb-price-filter]");
+    if (!btn) return;
+    const next = btn.dataset.wbPriceFilter;
+    if (next === "gainers" || next === "decliners" || next === "all") {
+      wbPriceFilter = next;
+      const report = window.NordnetWeeklyBrief?.getReportById(
+        weeklyReportsState,
+        activeWeeklyReportId,
+      );
+      if (report) renderWeeklyPriceMoversTable(report);
+    }
+  });
+
+document
+  .getElementById("wbScoreFilterControls")
+  ?.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-wb-score-filter]");
+    if (!btn) return;
+    const next = btn.dataset.wbScoreFilter;
+    if (next === "risers" || next === "fallers" || next === "all") {
+      wbScoreFilter = next;
+      const report = window.NordnetWeeklyBrief?.getReportById(
+        weeklyReportsState,
+        activeWeeklyReportId,
+      );
+      if (report) renderWeeklyScoreMoversTable(report);
+    }
+  });
+
+document.getElementById("weeklyView")?.addEventListener("click", (e) => {
+  const tickerBtn = e.target.closest("button[data-ticker]");
+  if (tickerBtn) {
+    const ticker = tickerBtn.dataset.ticker;
+    if (ticker && isTrackedTicker(ticker)) {
+      openTrendModal(ticker, tickerBtn);
+    }
+    return;
+  }
+  const row = e.target.closest("tr[data-ticker]");
+  if (row && row.dataset.ticker && isTrackedTicker(row.dataset.ticker)) {
     openTrendModal(
       row.dataset.ticker,
       row.querySelector("button[data-ticker]") || row,

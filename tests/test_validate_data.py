@@ -354,6 +354,128 @@ class TestValidateData(unittest.TestCase):
             with patch.object(validate_data, "PROJECT_ROOT", root):
                 self.assertEqual(validate_data.main(["--check-history"]), 1)
 
+    def test_validate_weekly_reports_valid_and_invalid(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            data_dir = root / "data"
+            web_dir = root / "web_dashboard" / "data"
+            data_dir.mkdir(parents=True)
+            web_dir.mkdir(parents=True)
+
+            (root / "targets_tech.txt").write_text(
+                "ALPHA,https://www.nordnet.fi/osakkeet/kurssit/alpha-xhel\n",
+                encoding="utf-8",
+            )
+            pd.DataFrame(
+                [
+                    {
+                        "Ticker": "ALPHA",
+                        "Buy": 1,
+                        "Hold": 0,
+                        "Sell": 0,
+                        "Worst Case": None,
+                        "Probable Case": 10.0,
+                        "Best Case": None,
+                    }
+                ]
+            ).to_excel(root / "Manual_Analyst_Ratings.xlsx", index=False)
+
+            pd.DataFrame(
+                [
+                    {
+                        "Date": "2026-12-29",
+                        "Ticker": "ALPHA",
+                        "Industry": "Tech",
+                        "Current Price": 10.0,
+                        "⭐ Composite Score": 75.0,
+                    }
+                ]
+            ).to_json(data_dir / "Stock_Analysis_Master.jsonl", orient="records", lines=True)
+            (web_dir / "web_today_snapshot.json").write_text(
+                json.dumps(
+                    {
+                        "date": "2026-12-29",
+                        "ratings_updated": "2026-12-26",
+                        "stocks": [{"Ticker": "ALPHA"}],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (web_dir / "web_historical_timeseries.json").write_text(
+                json.dumps(
+                    {
+                        "dates": ["2026-12-29"],
+                        "tickers": {
+                            "ALPHA": {
+                                "idx": [0],
+                                "price": [10.0],
+                                "composite": [75.0],
+                                "value": [70.0],
+                                "rank": [1],
+                            }
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            weekly_path = web_dir / "web_weekly_reports.json"
+            valid_payload = {
+                "version": 1,
+                "updated_at": "2026-12-29T23:55:00+02:00",
+                "reports": [
+                    {
+                        "id": "2026-W53",
+                        "title": "Test Brief",
+                        "published_at": "2026-12-29",
+                        "period_start": "2026-12-21",
+                        "period_end": "2026-12-29",
+                        "executive_summary": "Summary text.",
+                        "market_pulse": {"mean_return_pct": 1.0},
+                        "price_gainers": [],
+                        "price_decliners": [],
+                        "score_risers": [],
+                        "score_fallers": [],
+                        "sectors": [],
+                        "highlights": [],
+                        "market_watch": [],
+                    }
+                ],
+            }
+            weekly_path.write_text(json.dumps(valid_payload), encoding="utf-8")
+            errs, _ = validate_history(root)
+            self.assertEqual(errs, [])
+
+            invalid_payload = {
+                "version": 1,
+                "reports": [
+                    {
+                        "id": "2026-W53",
+                        "title": "First",
+                        "published_at": "2026-12-29",
+                        "period_start": "2026-12-21",
+                        "period_end": "2026-12-29",
+                        "executive_summary": "Ok",
+                        "market_pulse": {},
+                        "price_gainers": "not-a-list",
+                        "price_decliners": [],
+                        "score_risers": [],
+                        "score_fallers": [],
+                        "sectors": [],
+                    },
+                    {
+                        "id": "2026-W53",
+                        "title": "Duplicate",
+                    },
+                ],
+            }
+            weekly_path.write_text(json.dumps(invalid_payload), encoding="utf-8")
+            bad_errs, _ = validate_history(root)
+            joined = "\n".join(bad_errs)
+            self.assertIn("must be a list", joined)
+            self.assertIn("duplicate report id '2026-W53'", joined)
+            self.assertIn("missing required keys", joined)
+
 
 if __name__ == "__main__":
     unittest.main()

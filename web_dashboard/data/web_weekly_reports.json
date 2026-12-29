@@ -1,0 +1,388 @@
+{
+  "version": 1,
+  "updated_at": "2026-12-29T23:55:00+02:00",
+  "reports": [
+    {
+      "id": "2026-W53",
+      "title": "Industrials Lead Year-End Advance as Analyst Refresh Reshapes Rankings",
+      "published_at": "2026-12-29",
+      "period_start": "2026-12-21",
+      "period_end": "2026-12-29",
+      "trading_sessions": 5,
+      "sentiment": "bullish",
+      "sentiment_label": "Constructive Breadth",
+      "executive_summary": "Across the five holiday-straddling sessions from Dec 21 to Dec 29, the 118 tracked Nasdaq Helsinki stocks posted constructive breadth, with 80 advancers versus 34 decliners (4 flat), an equal-weight mean gain of +0.88%, and a stronger median move of +1.38%. Industrials paced the exchange (+2.54% average) behind double-digit rallies in KOSKI and SRV1V, while Real Estate lagged (-2.56% average) on a pullback in top-ranked TOIVO. Meanwhile, the Dec 26 analyst consensus update drove sharp quantitative re-rankings, lifting ICP1V and NESTE into the Top 10 while cooling previously overextended upside assumptions in IQMX, ESENSE, and FSECURE.",
+      "highlights": [
+        "Broad year-end participation: 68% of tracked OMXH stocks gained over the 5 sessions, with median performance (+1.38%) outpacing the equal-weight mean (+0.88%).",
+        "Industrial momentum dominated the leaderboard: all five top price gainers (KOSKI +12.0%, SRV1V +11.4%, NLG1V +6.2%, SSABBH +5.3%, SENSO +4.9%) came from the Industrial sector.",
+        "Model re-ranking catalysts: ICP1V jumped 26 spots to #9 after analyst coverage expanded from 1 to 3 analysts, and NESTE climbed 14 spots to #6 as consensus expected upside expanded to +56.7%.",
+        "Quality leaders held firm at the top: NOHO (#1, 85.0), RELAIS (#2, 84.4), and TOIVO (#3, 83.1) retained the top three Composite Score ranks despite TOIVO's -6.9% price pullback."
+      ],
+      "market_pulse": {
+        "tracked_count": 118,
+        "compared_count": 118,
+        "mean_return_pct": 0.88,
+        "median_return_pct": 1.38,
+        "advancers": 80,
+        "decliners": 34,
+        "flat": 4,
+        "top_sector": "Industrial",
+        "top_sector_return_pct": 2.54,
+        "lagging_sector": "Real Estate",
+        "lagging_sector_return_pct": -2.56,
+        "top_ranked_ticker": "NOHO",
+        "top_ranked_score": 85.0
+      },
+      "price_gainers": [
+        {
+          "ticker": "KOSKI",
+          "industry": "Industrial",
+          "start_price": 7.14,
+          "end_price": 8.0,
+          "change_pct": 12.04,
+          "composite_score": 38.6,
+          "rank": 87,
+          "note": "Led OMXH gainers over the 5 sessions; rally pushed shares slightly above consensus target (Expected Upside compressed to -2.7%)."
+        },
+        {
+          "ticker": "SRV1V",
+          "industry": "Industrial",
+          "start_price": 7.18,
+          "end_price": 8.0,
+          "change_pct": 11.42,
+          "composite_score": 61.3,
+          "rank": 42,
+          "note": "Strong breakout narrowed remaining Expected Upside from +36.2% to +7.3%, cooling its quantitative rank from #12 to #42."
+        },
+        {
+          "ticker": "NLG1V",
+          "industry": "Industrial",
+          "start_price": 0.403,
+          "end_price": 0.428,
+          "change_pct": 6.2,
+          "composite_score": 75.0,
+          "rank": 16,
+          "note": "Combined +6.2% price momentum with higher Expected Upside (+30.7%), climbing 5 spots to #16."
+        },
+        {
+          "ticker": "SSABBH",
+          "industry": "Industrial",
+          "start_price": 8.274,
+          "end_price": 8.708,
+          "change_pct": 5.25,
+          "composite_score": 57.9,
+          "rank": 47,
+          "note": "Steady steel-sector advance with full data completeness and narrower analyst Risk Spread (56.2%)."
+        },
+        {
+          "ticker": "SENSO",
+          "industry": "Industrial",
+          "start_price": 26.4,
+          "end_price": 27.7,
+          "change_pct": 4.92,
+          "composite_score": 8.3,
+          "rank": 115,
+          "note": "October 2026 defense-tech IPO extended post-listing gains; initial analyst coverage shows -24.3% implied upside."
+        }
+      ],
+      "price_decliners": [
+        {
+          "ticker": "NANOFH",
+          "industry": "Pharma",
+          "start_price": 0.767,
+          "end_price": 0.646,
+          "change_pct": -15.78,
+          "composite_score": 45.5,
+          "rank": 74,
+          "note": "Sharp biotech pullback widened implied upside to +232.6%, though weak Value Score (26.3) keeps Composite muted."
+        },
+        {
+          "ticker": "TOIVO",
+          "industry": "Real Estate",
+          "start_price": 0.788,
+          "end_price": 0.734,
+          "change_pct": -6.85,
+          "composite_score": 83.1,
+          "rank": 3,
+          "note": "Weighed on Real Estate average returns yet held #3 overall on high Total Value (75.4) and +32.3% Expected Upside."
+        },
+        {
+          "ticker": "SOSI1",
+          "industry": "Energy",
+          "start_price": 0.247,
+          "end_price": 0.233,
+          "change_pct": -5.67,
+          "composite_score": 51.2,
+          "rank": 61,
+          "note": "Price dip paired with lower refreshed Expected Upside (+35.7% to +10.9%) pulled Composite down 13.2 pts."
+        },
+        {
+          "ticker": "IQMX",
+          "industry": "Tech",
+          "start_price": 12.5,
+          "end_price": 11.86,
+          "change_pct": -5.12,
+          "composite_score": 3.1,
+          "rank": 117,
+          "note": "Volatile quantum-computing listing slid further as consensus upside reset from +73.8% to -2.7%."
+        },
+        {
+          "ticker": "RAP1V",
+          "industry": "Consumer",
+          "start_price": 1.7,
+          "end_price": 1.62,
+          "change_pct": -4.71,
+          "composite_score": 52.8,
+          "rank": 59,
+          "note": "Soft consumer session alongside moderated analyst target upside (+28.1% to +17.2%)."
+        }
+      ],
+      "score_risers": [
+        {
+          "ticker": "EEZY",
+          "industry": "Industrial",
+          "start_score": 34.0,
+          "end_score": 52.2,
+          "score_delta": 18.2,
+          "start_rank": 95,
+          "end_rank": 60,
+          "rank_delta": 35,
+          "price_change_pct": 3.46,
+          "note": "Expected Upside expanded from +11.8% to +44.0% in the Dec 26 ratings refresh alongside a +3.5% price lift."
+        },
+        {
+          "ticker": "ICP1V",
+          "industry": "Tech",
+          "start_score": 64.4,
+          "end_score": 78.9,
+          "score_delta": 14.5,
+          "start_rank": 35,
+          "end_rank": 9,
+          "rank_delta": 26,
+          "price_change_pct": -1.24,
+          "note": "Broke into the Top 10 as coverage grew from 1 to 3 analysts, lifting Bayesian rating (4.12), Value Score (66.2), and tightening Risk Spread (15.5%)."
+        },
+        {
+          "ticker": "INVEST",
+          "industry": "Real Estate",
+          "start_score": 31.9,
+          "end_score": 44.0,
+          "score_delta": 12.1,
+          "start_rank": 101,
+          "end_rank": 77,
+          "rank_delta": 24,
+          "price_change_pct": -4.44,
+          "note": "Refreshed analyst targets swung Expected Upside from -5.3% to +12.5% while the pullback nudged Value Score higher."
+        },
+        {
+          "ticker": "UNITED",
+          "industry": "Finance",
+          "start_score": 10.4,
+          "end_score": 20.7,
+          "score_delta": 10.3,
+          "start_rank": 116,
+          "end_rank": 112,
+          "rank_delta": 4,
+          "price_change_pct": -1.46,
+          "note": "Expected Upside turned positive (-6.3% to +3.5%) accompanied by a stronger Industry Value Score (30.1 to 35.6)."
+        },
+        {
+          "ticker": "NESTE",
+          "industry": "Energy",
+          "start_score": 71.4,
+          "end_score": 81.2,
+          "score_delta": 9.8,
+          "start_rank": 20,
+          "end_rank": 6,
+          "rank_delta": 14,
+          "price_change_pct": 0.91,
+          "note": "Entered the Top 10 (#6) as Expected Upside rose to +56.7% across 25 analysts with improved Total Value (65.6)."
+        }
+      ],
+      "score_fallers": [
+        {
+          "ticker": "IQMX",
+          "industry": "Tech",
+          "start_score": 30.0,
+          "end_score": 3.1,
+          "score_delta": -26.9,
+          "start_rank": 103,
+          "end_rank": 117,
+          "rank_delta": -14,
+          "price_change_pct": -5.12,
+          "note": "Steepest Composite drop after refreshed Expected Upside flipped from +73.8% to -2.7% amid wide 107.8% Risk Spread."
+        },
+        {
+          "ticker": "ESENSE",
+          "industry": "Energy",
+          "start_score": 63.5,
+          "end_score": 46.1,
+          "score_delta": -17.4,
+          "start_rank": 39,
+          "end_rank": 73,
+          "rank_delta": -34,
+          "price_change_pct": -3.26,
+          "note": "Consensus upside halved (+64.0% to +30.1%) and Bayesian analyst sentiment fell from 3.88 to 3.28."
+        },
+        {
+          "ticker": "FSECURE",
+          "industry": "Tech",
+          "start_score": 60.3,
+          "end_score": 43.5,
+          "score_delta": -16.8,
+          "start_rank": 51,
+          "end_rank": 79,
+          "rank_delta": -28,
+          "price_change_pct": 1.18,
+          "note": "Refreshed 7-analyst targets shifted Expected Upside from +20.9% to -5.6% with a wider 40.9% Risk Spread."
+        },
+        {
+          "ticker": "SRV1V",
+          "industry": "Industrial",
+          "start_score": 78.0,
+          "end_score": 61.3,
+          "score_delta": -16.7,
+          "start_rank": 12,
+          "end_rank": 42,
+          "rank_delta": -30,
+          "price_change_pct": 11.42,
+          "note": "Classic valuation re-rating: an +11.4% price rally absorbed most of the prior upside gap (+36.2% down to +7.3%)."
+        },
+        {
+          "ticker": "SSH1V",
+          "industry": "Tech",
+          "start_score": 26.1,
+          "end_score": 12.6,
+          "score_delta": -13.5,
+          "start_rank": 111,
+          "end_rank": 114,
+          "rank_delta": -3,
+          "price_change_pct": -0.38,
+          "note": "Updated analyst targets moved Expected Upside from +26.0% to -8.9% on already stretched valuation multiples."
+        }
+      ],
+      "sectors": [
+        {
+          "industry": "Industrial",
+          "count": 33,
+          "avg_price_change_pct": 2.54,
+          "avg_composite": 51.8,
+          "top_ticker": "KOSKI",
+          "top_change_pct": 12.04,
+          "lagging_ticker": "SCANFL",
+          "lagging_change_pct": -2.97
+        },
+        {
+          "industry": "Consumer",
+          "count": 22,
+          "avg_price_change_pct": 1.24,
+          "avg_composite": 57.4,
+          "top_ticker": "MUSTI",
+          "top_change_pct": 4.29,
+          "lagging_ticker": "RAP1V",
+          "lagging_change_pct": -4.71
+        },
+        {
+          "industry": "Finance",
+          "count": 13,
+          "avg_price_change_pct": 1.05,
+          "avg_composite": 48.7,
+          "top_ticker": "ENENTO",
+          "top_change_pct": 3.18,
+          "lagging_ticker": "UNITED",
+          "lagging_change_pct": -1.46
+        },
+        {
+          "industry": "Pharma",
+          "count": 12,
+          "avg_price_change_pct": 0.3,
+          "avg_composite": 46.8,
+          "top_ticker": "MODU",
+          "top_change_pct": 4.05,
+          "lagging_ticker": "NANOFH",
+          "lagging_change_pct": -15.78
+        },
+        {
+          "industry": "Tech",
+          "count": 25,
+          "avg_price_change_pct": -0.29,
+          "avg_composite": 50.5,
+          "top_ticker": "GOFORE",
+          "top_change_pct": 3.23,
+          "lagging_ticker": "IQMX",
+          "lagging_change_pct": -5.12
+        },
+        {
+          "industry": "Energy",
+          "count": 8,
+          "avg_price_change_pct": -0.6,
+          "avg_composite": 44.3,
+          "top_ticker": "KEMPOWR",
+          "top_change_pct": 2.29,
+          "lagging_ticker": "SOSI1",
+          "lagging_change_pct": -5.67
+        },
+        {
+          "industry": "Real Estate",
+          "count": 5,
+          "avg_price_change_pct": -2.56,
+          "avg_composite": 60.0,
+          "top_ticker": "LUMO",
+          "top_change_pct": 2.43,
+          "lagging_ticker": "TOIVO",
+          "lagging_change_pct": -6.85
+        }
+      ],
+      "market_watch": [
+        {
+          "ticker": "SAVOX",
+          "company": "Savox Communications Oyj",
+          "sector": "Tech",
+          "market": "Nasdaq Helsinki Main Market",
+          "category": "2026 IPO",
+          "note": "Listed June 2026; Finnish defense and public-safety critical communications provider expanding Helsinki's dual-use tech cohort."
+        },
+        {
+          "ticker": "REAKTOR",
+          "company": "Reaktor Group Oyj",
+          "sector": "Tech",
+          "market": "Nasdaq Helsinki Main Market",
+          "category": "2026 IPO",
+          "note": "Listed June 2026; global software and digital consultancy peer to tracked Finnish IT firms like Gofore, Digia, and Siili."
+        },
+        {
+          "ticker": "FRAMERY",
+          "company": "Framery Group Oyj",
+          "sector": "Industrial",
+          "market": "Nasdaq Helsinki Main Market",
+          "category": "2025 IPO",
+          "note": "Acoustic office-pod leader listed in Dec 2025 with active share buybacks and strong brand recognition among Finnish retail investors."
+        },
+        {
+          "ticker": "GRK",
+          "company": "GRK Infra Oyj",
+          "sector": "Industrial",
+          "market": "Nasdaq Helsinki Main Market",
+          "category": "2025 IPO",
+          "note": "Civil and rail infrastructure contractor listed in 2025; direct Nordic peer to tracked Kreate and YIT."
+        },
+        {
+          "ticker": "CITYVA",
+          "company": "Cityvarasto Oyj",
+          "sector": "Real Estate",
+          "market": "First North Finland",
+          "category": "2025 IPO",
+          "note": "Self-storage and commercial property operator listed Oct 2025; expanding via acquisitions across Southern Finland."
+        },
+        {
+          "ticker": "OVARO",
+          "company": "Ovaro Kiinteistösijoitus Oyj",
+          "sector": "Real Estate",
+          "market": "First North Finland",
+          "category": "Listing Update",
+          "note": "Transferred from Nasdaq Helsinki Main Market to First North Growth Market Finland effective Dec 23, 2026; remains tracked at #17 (Composite 71.1)."
+        }
+      ]
+    }
+  ]
+}

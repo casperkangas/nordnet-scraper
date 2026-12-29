@@ -22,9 +22,11 @@ Automated Nasdaq Helsinki (OMXH) equity scraper, quantitative scoring pipeline, 
 │   ├── index.html
 │   ├── styles.css
 │   ├── app.js
+│   ├── weekly_brief.js
 │   └── data/
 │       ├── web_today_snapshot.json
-│       └── web_historical_timeseries.json
+│       ├── web_historical_timeseries.json
+│       └── web_weekly_reports.json
 ├── Manual_Analyst_Ratings.xlsx    # Manual analyst consensus & scenario upside targets
 ├── targets_*.txt                  # Nordnet stock URLs grouped by sector
 ├── pytest.ini
