@@ -147,9 +147,19 @@ def _record_completeness_score(record: dict) -> tuple[int, int]:
     return has_price, metric_count
 
 
-def get_today_str() -> str:
-    """Return today's date string in Europe/Helsinki timezone (YYYY-MM-DD)."""
-    return datetime.now(HELSINKI_TZ).date().isoformat()
+def get_today_str(now: datetime | None = None) -> str:
+    """Return the trading session date (YYYY-MM-DD) in Europe/Helsinki timezone.
+
+    If run before the 10:00 local market open (for example, after a delayed overnight
+    cron), attribute the snapshot to the previous weekday instead of the new day.
+    """
+    local_now = now.astimezone(HELSINKI_TZ) if now is not None else datetime.now(HELSINKI_TZ)
+    session_date = local_now.date()
+    if local_now.hour < 10:
+        session_date -= timedelta(days=1)
+        while session_date.weekday() >= 5:
+            session_date -= timedelta(days=1)
+    return session_date.isoformat()
 
 
 def load_targets(project_root: Path = PROJECT_ROOT) -> list[dict]:
@@ -515,6 +525,88 @@ def load_master_history(
     if not df.empty and "Industry" in df.columns:
         df["Industry"] = df["Industry"].replace({"Real_estate": "Real Estate"})
     return df
+
+
+def get_existing_snapshot_ratings_updated(
+    web_data_dir: Path = WEB_DATA_DIR,
+) -> str | None:
+    """Return ratings_updated from the current web_today_snapshot.json, if readable."""
+    snapshot_path = web_data_dir / "web_today_snapshot.json"
+    if not snapshot_path.exists():
+        return None
+    try:
+        payload = json.loads(snapshot_path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    if isinstance(payload, dict):
+        val = payload.get("ratings_updated")
+        return str(val) if val is not None else None
+    return None
+
+
+def is_holiday_duplicate_scrape(
+    new_df: pd.DataFrame,
+    historical_df: pd.DataFrame | None,
+    today_str: str,
+    same_price_threshold: float = 0.95,
+    min_common: int = 10,
+) -> bool:
+    """Return True when a new-date scrape duplicates the latest stored snapshot's prices."""
+    required_cols = {"Date", "Ticker", "Current Price"}
+    if (
+        new_df is None
+        or new_df.empty
+        or historical_df is None
+        or historical_df.empty
+        or not required_cols.issubset(new_df.columns)
+        or not required_cols.issubset(historical_df.columns)
+    ):
+        return False
+
+    hist_dates = sorted(
+        pd.to_datetime(historical_df["Date"]).dt.strftime("%Y-%m-%d").dropna().unique()
+    )
+    if not hist_dates:
+        return False
+
+    latest_date = hist_dates[-1]
+    if today_str in hist_dates or today_str <= latest_date:
+        return False
+
+    prev_rows = historical_df[
+        pd.to_datetime(historical_df["Date"]).dt.strftime("%Y-%m-%d") == latest_date
+    ]
+    new_tickers = set(new_df["Ticker"].dropna().astype(str))
+    prev_tickers = set(prev_rows["Ticker"].dropna().astype(str))
+    if new_tickers != prev_tickers:
+        return False
+
+    cur_prices = pd.to_numeric(
+        new_df.dropna(subset=["Current Price"])
+        .drop_duplicates(subset=["Ticker"], keep="last")
+        .set_index("Ticker")["Current Price"],
+        errors="coerce",
+    ).dropna()
+    prev_prices = pd.to_numeric(
+        prev_rows.dropna(subset=["Current Price"])
+        .drop_duplicates(subset=["Ticker"], keep="last")
+        .set_index("Ticker")["Current Price"],
+        errors="coerce",
+    ).dropna()
+
+    common = cur_prices.index.intersection(prev_prices.index)
+    if len(common) < min_common:
+        return False
+
+    same_ratio = float(
+        np.isclose(
+            cur_prices.loc[common].to_numpy(dtype=float),
+            prev_prices.loc[common].to_numpy(dtype=float),
+            rtol=0.0,
+            atol=1e-9,
+        ).mean()
+    )
+    return same_ratio >= same_price_threshold
 
 
 def save_master_history(
@@ -1024,6 +1116,7 @@ def run_pipeline(
     rescore_history: bool = False,
     concurrency: int = DEFAULT_CONCURRENCY,
     target_date: str | None = None,
+    force: bool = False,
 ) -> dict:
     """Run scraping, historical rescoring, or dashboard recomputation."""
     start_time = time.time()
@@ -1078,6 +1171,47 @@ def run_pipeline(
         df = apply_weighted_scoring(df)
 
         historical_df = load_master_history(MASTER_JSONL_PATH, LEGACY_MASTER_JSON_PATH)
+        existing_ratings_updated = get_existing_snapshot_ratings_updated(WEB_DATA_DIR)
+        ratings_changed = ratings_updated != existing_ratings_updated
+
+        if (
+            not force
+            and target_date is None
+            and not ratings_changed
+            and is_holiday_duplicate_scrape(df, historical_df, today_str)
+        ):
+            latest_stored_date = str(
+                sorted(
+                    pd.to_datetime(historical_df["Date"])
+                    .dt.strftime("%Y-%m-%d")
+                    .dropna()
+                    .unique()
+                )[-1]
+            )
+            elapsed = time.time() - start_time
+            minutes = int(elapsed // 60)
+            seconds = elapsed % 60
+            print(
+                f"Skipping duplicate holiday scrape for {today_str} "
+                f"(prices unchanged vs. latest stored date {latest_stored_date})."
+            )
+            print(f"⏱️ Total execution time: {minutes} minutes and {seconds:.2f} seconds.")
+            write_github_step_summary(
+                "\n".join(
+                    [
+                        f"## Nordnet Daily Quantitative Digest — {today_str} (Skipped)",
+                        "",
+                        f"- **Status:** Skipped holiday duplicate (prices matched `{latest_stored_date}` and analyst ratings unchanged).",
+                        f"- **Scraped:** `{scraped_count}/{expected_count}`",
+                        f"- **Execution Time:** `{minutes}m {seconds:.2f}s`",
+                    ]
+                )
+            )
+            return {
+                "skipped_holiday": True,
+                "latest_stored_date": latest_stored_date,
+            }
+
         if historical_df is not None and not historical_df.empty:
             combined_df = pd.concat([historical_df, df], ignore_index=True)
         else:
@@ -1130,6 +1264,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=None,
         help="Override target snapshot date (YYYY-MM-DD).",
     )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Write snapshot even if prices match the latest stored date.",
+    )
     return parser.parse_args(argv)
 
 
@@ -1140,6 +1279,7 @@ def main() -> None:
         rescore_history=args.rescore_history,
         concurrency=args.concurrency,
         target_date=args.target_date,
+        force=args.force,
     )
 
 

@@ -31,3 +31,5 @@ KOSKI,https://www.nordnet.fi/osakkeet/kurssit/koskisen-koski-xhel?details
 LAPWALL,https://www.nordnet.fi/osakkeet/kurssit/lap-wall-lapwall-fsme?details
 SENSO,https://www.nordnet.fi/osakkeet/kurssit/sensofusion-senso-xhel?details
 FIA1S,https://www.nordnet.fi/osakkeet/kurssit/finnair-fia1s-xhel?details
+WISA,https://www.nordnet.fi/osakkeet/kurssit/wisa-group-oyj-wisa-xhel?details
+TDRILL,https://www.nordnet.fi/osakkeet/kurssit/t-drill-tdrill-fsme?details

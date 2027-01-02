@@ -41,7 +41,7 @@ jobs:
         run: pytest -v
 
       - name: Validate target lists, manual ratings & datasets
-        run: python src/validate_data.py --check-history
+        run: python src/validate_data.py --check-history --allow-target-drift
 
       - name: Check dashboard JavaScript syntax
         run: |

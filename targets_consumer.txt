@@ -20,3 +20,4 @@ RELAIS,https://www.nordnet.fi/osakkeet/kurssit/relais-group-relais-xhel?details
 SANOMA,https://www.nordnet.fi/osakkeet/kurssit/sanoma-xhel?details
 ALMA,https://www.nordnet.fi/osakkeet/kurssit/alma-media-alma-xhel?details
 VIK1V,https://www.nordnet.fi/osakkeet/kurssit/viking-line-vik1v-xhel?details
+SFOODS,https://www.nordnet.fi/osakkeet/kurssit/solar-foods-sfoods-fsme?details
