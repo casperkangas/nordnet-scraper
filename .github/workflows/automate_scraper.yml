@@ -3,8 +3,8 @@ name: Daily Nordnet Scraper
 # 1. THE TRIGGER
 on:
   schedule:
-    # Runs at 17:00 UTC (19:00 EET / 20:00 EEST in Finland, after Nasdaq Helsinki closes at 18:30) every Monday through Friday
-    - cron: '0 17 * * 1-5'
+    # Runs at 16:37 UTC (18:37 EET / 19:37 EEST in Finland, right after Nasdaq Helsinki closes at 18:30) off :00 to avoid GitHub queue delays
+    - cron: '37 16 * * 1-5'
   workflow_dispatch:
 
 permissions:

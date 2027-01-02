@@ -1208,6 +1208,209 @@ class TestScraperJsonLogic(unittest.TestCase):
                 )
                 self.assertEqual(snap["stocks"][0]["Ticker"], "ALPHA")
 
+    def test_get_today_str_pre_open_rollover(self):
+        from zoneinfo import ZoneInfo
+
+        hel = ZoneInfo("Europe/Helsinki")
+        self.assertEqual(
+            scraper_json.get_today_str(datetime(2026, 12, 30, 19, 0, tzinfo=hel)),
+            "2026-12-30",
+        )
+        self.assertEqual(
+            scraper_json.get_today_str(datetime(2026, 12, 30, 10, 0, tzinfo=hel)),
+            "2026-12-30",
+        )
+        self.assertEqual(
+            scraper_json.get_today_str(datetime(2026, 12, 30, 0, 35, tzinfo=hel)),
+            "2026-12-29",
+        )
+        self.assertEqual(
+            scraper_json.get_today_str(datetime(2027, 1, 2, 0, 36, tzinfo=hel)),
+            "2027-01-01",
+        )
+        self.assertEqual(
+            scraper_json.get_today_str(datetime(2027, 1, 4, 0, 30, tzinfo=hel)),
+            "2027-01-01",
+        )
+
+    def test_is_holiday_duplicate_scrape_and_pipeline_skip_or_force(self):
+        tickers = [f"T{i:02d}" for i in range(12)]
+        hist_rows = [
+            {
+                "Date": "2026-12-30",
+                "Ticker": t,
+                "Industry": "Tech",
+                "Current Price": 10.0 + i,
+            }
+            for i, t in enumerate(tickers)
+        ]
+        hist_df = pd.DataFrame(hist_rows)
+
+        same_new_df = pd.DataFrame(
+            [
+                {
+                    "Date": "2026-12-31",
+                    "Ticker": t,
+                    "Industry": "Tech",
+                    "Current Price": 10.0 + i,
+                }
+                for i, t in enumerate(tickers)
+            ]
+        )
+        self.assertTrue(
+            scraper_json.is_holiday_duplicate_scrape(same_new_df, hist_df, "2026-12-31")
+        )
+        self.assertFalse(
+            scraper_json.is_holiday_duplicate_scrape(same_new_df, hist_df, "2026-12-30")
+        )
+        self.assertFalse(
+            scraper_json.is_holiday_duplicate_scrape(same_new_df, hist_df, "2026-12-29")
+        )
+        moved_df = same_new_df.copy()
+        moved_df.loc[0, "Current Price"] = 99.0
+        self.assertFalse(
+            scraper_json.is_holiday_duplicate_scrape(moved_df, hist_df, "2026-12-31")
+        )
+        added_df = pd.concat(
+            [
+                same_new_df,
+                pd.DataFrame(
+                    [
+                        {
+                            "Date": "2026-12-31",
+                            "Ticker": "NEW1",
+                            "Industry": "Tech",
+                            "Current Price": 5.0,
+                        }
+                    ]
+                ),
+            ],
+            ignore_index=True,
+        )
+        self.assertFalse(
+            scraper_json.is_holiday_duplicate_scrape(added_df, hist_df, "2026-12-31")
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            data_dir = tmp / "data"
+            web_dir = tmp / "web_dashboard" / "data"
+            data_dir.mkdir(parents=True)
+            web_dir.mkdir(parents=True)
+            master_path = data_dir / "Stock_Analysis_Master.jsonl"
+            log_path = tmp / "scraper_log.txt"
+            excel_path = tmp / "Manual_Analyst_Ratings.xlsx"
+
+            (tmp / "targets_tech.txt").write_text(
+                "\n".join(
+                    f"{t},https://www.nordnet.fi/osakkeet/kurssit/{t.lower()}-xhel"
+                    for t in tickers
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.append(["Ticker", "Buy", "Hold", "Sell", "Worst Case", "Probable Case", "Best Case"])
+            for t in tickers:
+                ws.append([t, 1, 0, 0, None, 10.0, None])
+            wb.save(excel_path)
+            ratings_date = scraper_json.get_ratings_updated_date(excel_path)
+
+            hist_df.assign(
+                **{
+                    "Liikevaihto": 100.0,
+                    "EBIT": 10.0,
+                    "EPS": 1.0,
+                    "Osinko/osake": 0.2,
+                    "Osinkotuotto": 2.0,
+                    "P/E": 10.0,
+                    "P/B": 1.5,
+                    "PEG": 1.0,
+                    "P/S": 1.2,
+                    "Omistajia Nordnetissä*": 1000.0,
+                }
+            ).to_json(master_path, orient="records", lines=True)
+            (web_dir / "web_today_snapshot.json").write_text(
+                json.dumps({"date": "2026-12-30", "ratings_updated": ratings_date, "stocks": []}),
+                encoding="utf-8",
+            )
+
+            fake_records = [
+                {
+                    "Ticker": t,
+                    "Date": "2026-12-31",
+                    "Industry": "Tech",
+                    "Current Price": 10.0 + i,
+                    "P/E": 10.0,
+                    "EPS": 1.0,
+                    "Osinko/osake": 0.2,
+                    "Osinkotuotto": 2.0,
+                    "P/B": 1.5,
+                    "PEG": 1.0,
+                    "P/S": 1.2,
+                    "Liikevaihto": 100.0,
+                    "EBIT": 10.0,
+                    "Omistajia Nordnetissä*": 1000.0,
+                    "Reporting Currency": "EUR",
+                }
+                for i, t in enumerate(tickers)
+            ]
+
+            with patch.object(scraper_json, "PROJECT_ROOT", tmp), patch.object(
+                scraper_json, "MASTER_JSONL_PATH", master_path
+            ), patch.object(
+                scraper_json, "LEGACY_MASTER_JSON_PATH", tmp / "missing.json"
+            ), patch.object(
+                scraper_json, "MANUAL_RATINGS_PATH", excel_path
+            ), patch.object(
+                scraper_json, "WEB_DATA_DIR", web_dir
+            ), patch.object(
+                scraper_json, "LOG_PATH", log_path
+            ), patch.object(
+                scraper_json, "get_today_str", return_value="2026-12-31"
+            ), patch.object(
+                scraper_json, "scrape_all_stocks", return_value=fake_records
+            ):
+                skip_res = scraper_json.run_pipeline()
+                self.assertEqual(
+                    skip_res,
+                    {"skipped_holiday": True, "latest_stored_date": "2026-12-30"},
+                )
+                self.assertFalse(log_path.exists())
+
+                (web_dir / "web_today_snapshot.json").write_text(
+                    json.dumps({"date": "2026-12-30", "ratings_updated": "2020-01-01", "stocks": []}),
+                    encoding="utf-8",
+                )
+                ratings_res = scraper_json.run_pipeline()
+                self.assertNotIn("skipped_holiday", ratings_res)
+                self.assertEqual(ratings_res["snapshot_export"]["date"], "2026-12-31")
+
+                hist_df.assign(
+                    **{
+                        "Liikevaihto": 100.0,
+                        "EBIT": 10.0,
+                        "EPS": 1.0,
+                        "Osinko/osake": 0.2,
+                        "Osinkotuotto": 2.0,
+                        "P/E": 10.0,
+                        "P/B": 1.5,
+                        "PEG": 1.0,
+                        "P/S": 1.2,
+                        "Omistajia Nordnetissä*": 1000.0,
+                    }
+                ).to_json(master_path, orient="records", lines=True)
+                (web_dir / "web_today_snapshot.json").write_text(
+                    json.dumps({"date": "2026-12-30", "ratings_updated": ratings_date, "stocks": []}),
+                    encoding="utf-8",
+                )
+                force_res = scraper_json.run_pipeline(force=True)
+                self.assertNotIn("skipped_holiday", force_res)
+                self.assertEqual(force_res["snapshot_export"]["date"], "2026-12-31")
+
+            self.assertTrue(scraper_json.parse_args(["--force"]).force)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -297,7 +297,10 @@ def validate_weekly_reports(
     return errors, warnings
 
 
-def validate_history(project_root: Path = PROJECT_ROOT) -> tuple[list[str], list[str]]:
+def validate_history(
+    project_root: Path = PROJECT_ROOT,
+    allow_snapshot_target_drift: bool = False,
+) -> tuple[list[str], list[str]]:
     """Validate master history JSONL and exported static dashboard JSON datasets."""
     errors: list[str] = []
     warnings: list[str] = []
@@ -390,10 +393,16 @@ def validate_history(project_root: Path = PROJECT_ROOT) -> tuple[list[str], list
                     if target_set and snap_set != target_set:
                         missing = sorted(target_set - snap_set)
                         extra = sorted(snap_set - target_set)
-                        errors.append(
-                            f"{snapshot_path.name} tickers differ from targets_*.txt "
-                            f"(missing={missing}, extra={extra})."
-                        )
+                        if allow_snapshot_target_drift:
+                            warnings.append(
+                                f"{snapshot_path.name} tickers differ from targets_*.txt "
+                                f"(missing={missing}, extra={extra}); expected until the next scrape runs."
+                            )
+                        else:
+                            errors.append(
+                                f"{snapshot_path.name} tickers differ from targets_*.txt "
+                                f"(missing={missing}, extra={extra})."
+                            )
 
     if not timeseries_path.exists():
         errors.append(f"Missing {timeseries_path}.")
@@ -470,6 +479,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Also validate Stock_Analysis_Master.jsonl and web_dashboard/data/*.json.",
     )
+    parser.add_argument(
+        "--allow-target-drift",
+        action="store_true",
+        help="Warn instead of failing when web_today_snapshot.json lags behind targets_*.txt.",
+    )
     return parser.parse_args(argv)
 
 
@@ -477,7 +491,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     errors, warnings = validate_all(PROJECT_ROOT)
     if args.check_history:
-        hist_errors, hist_warnings = validate_history(PROJECT_ROOT)
+        hist_errors, hist_warnings = validate_history(
+            PROJECT_ROOT,
+            allow_snapshot_target_drift=args.allow_target_drift,
+        )
         errors.extend(hist_errors)
         warnings.extend(hist_warnings)
 

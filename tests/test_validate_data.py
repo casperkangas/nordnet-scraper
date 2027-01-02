@@ -476,6 +476,96 @@ class TestValidateData(unittest.TestCase):
             self.assertIn("duplicate report id '2026-W53'", joined)
             self.assertIn("missing required keys", joined)
 
+    def test_allow_snapshot_target_drift(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            data_dir = root / "data"
+            web_dir = root / "web_dashboard" / "data"
+            data_dir.mkdir(parents=True)
+            web_dir.mkdir(parents=True)
+
+            (root / "targets_tech.txt").write_text(
+                "ALPHA,https://www.nordnet.fi/osakkeet/kurssit/alpha-xhel\n"
+                "BETA,https://www.nordnet.fi/osakkeet/kurssit/beta-xhel\n",
+                encoding="utf-8",
+            )
+            pd.DataFrame(
+                [
+                    {
+                        "Ticker": "ALPHA",
+                        "Buy": 1,
+                        "Hold": 0,
+                        "Sell": 0,
+                        "Worst Case": None,
+                        "Probable Case": 10.0,
+                        "Best Case": None,
+                    },
+                    {
+                        "Ticker": "BETA",
+                        "Buy": 0,
+                        "Hold": 0,
+                        "Sell": 0,
+                        "Worst Case": None,
+                        "Probable Case": None,
+                        "Best Case": None,
+                    },
+                ]
+            ).to_excel(root / "Manual_Analyst_Ratings.xlsx", index=False)
+
+            pd.DataFrame(
+                [
+                    {
+                        "Date": "2026-12-30",
+                        "Ticker": "ALPHA",
+                        "Industry": "Tech",
+                        "Current Price": 10.0,
+                        "⭐ Composite Score": 75.0,
+                    }
+                ]
+            ).to_json(data_dir / "Stock_Analysis_Master.jsonl", orient="records", lines=True)
+            (web_dir / "web_today_snapshot.json").write_text(
+                json.dumps(
+                    {
+                        "date": "2026-12-30",
+                        "ratings_updated": "2026-12-26",
+                        "stocks": [{"Ticker": "ALPHA"}],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (web_dir / "web_historical_timeseries.json").write_text(
+                json.dumps(
+                    {
+                        "dates": ["2026-12-30"],
+                        "tickers": {
+                            "ALPHA": {
+                                "idx": [0],
+                                "price": [10.0],
+                                "composite": [75.0],
+                                "value": [70.0],
+                                "rank": [1],
+                            }
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            strict_errs, _ = validate_history(root, allow_snapshot_target_drift=False)
+            self.assertTrue(any("tickers differ from targets_*.txt" in e for e in strict_errs))
+
+            drift_errs, drift_warns = validate_history(root, allow_snapshot_target_drift=True)
+            self.assertEqual(drift_errs, [])
+            self.assertTrue(
+                any("expected until the next scrape runs" in w for w in drift_warns)
+            )
+
+            with patch.object(validate_data, "PROJECT_ROOT", root):
+                self.assertEqual(
+                    validate_data.main(["--check-history", "--allow-target-drift"]),
+                    0,
+                )
+
 
 if __name__ == "__main__":
     unittest.main()
